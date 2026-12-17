@@ -8,38 +8,38 @@ import SwiftUI
 struct NexLinkApp: App {
     @StateObject private var session = Session()
 
-    init() {
-        // 启动恢复在首帧后台执行，不阻塞窗口渲染
-        Task { await session.restore() }
-    }
-
     var body: some Scene {
         WindowGroup {
-            switch session.phase {
-            case .booting:
-                // 启动恢复中：与安卓一致显示品牌底色，不闪登录页
-                NexColors.loginBg.ignoresSafeArea()
-            case .loggedOut:
-                LoginView(session: session)
-                    .background(NexColors.loginBg)
-            case .loggedIn(let name):
-                VStack(spacing: 0) {
-                    if session.offline {
-                        // 离线横幅（M2：WS onOpen 自动清除）
-                        Text("网络不可用，当前为离线模式")
-                            .font(NexType.caption.font)
-                            .frame(maxWidth: .infinity)
-                            .padding(6)
-                            .background(NexColors.warning.opacity(0.15))
-                            .foregroundColor(NexColors.warning)
+            Group {
+                switch session.phase {
+                case .booting:
+                    // 启动恢复中：与安卓一致显示品牌底色，不闪登录页
+                    NexColors.loginBg.ignoresSafeArea()
+                case .loggedOut:
+                    LoginView(session: session)
+                        .background(NexColors.loginBg)
+                case .loggedIn(let name):
+                    VStack(spacing: 0) {
+                        if session.offline {
+                            // 离线横幅（M2：WS onOpen 自动清除）
+                            Text("网络不可用，当前为离线模式")
+                                .font(NexType.caption.font)
+                                .frame(maxWidth: .infinity)
+                                .padding(6)
+                                .background(NexColors.warning.opacity(0.15))
+                                .foregroundColor(NexColors.warning)
+                        }
+                        // M2 占位：主界面骨架（会话列表）就位后替换
+                        Text("已登录：\(name)")
+                            .font(NexType.title.font)
+                        Button("退出登录") { session.signOut() }
+                            .padding(.top, 16)
                     }
-                    // M2 占位：主界面骨架（会话列表）就位后替换
-                    Text("已登录：\(name)")
-                        .font(NexType.title.font)
-                    Button("退出登录") { session.signOut() }
-                        .padding(.top, 16)
                 }
             }
+            // 启动恢复在首帧后台执行，不阻塞窗口渲染（.task 挂外层 Group，
+            // phase 切换分支不会重复触发；restore() 自身幂等）
+            .task { await session.restore() }
         }
     }
 }
