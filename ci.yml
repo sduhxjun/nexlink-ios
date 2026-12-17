@@ -1,0 +1,53 @@
+# iOS CI（GitHub Actions 免费公开仓库 macOS runner，2026-12-17 M0）。
+# 本文件位于 teamtalk 仓库 ios/ci.yml；push_ios_mirror.py 推送时复制为镜像仓库的
+# .github/workflows/ci.yml。仅公开仓库免费不限时 —— 镜像仓库只含 ios/ 纯 Swift 代码，
+# 严禁包含任何密钥/服务端代码（红线：严禁推密钥）。
+name: ios-ci
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-test:
+    runs-on: macos-15          # Xcode 16.x，iOS 18 模拟器
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Show Xcode version
+        run: xcodebuild -version && xcrun simctl list runtimes | head -20
+
+      - name: Unit tests (L0)
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project NexLink.xcodeproj \
+            -scheme NexLink \
+            -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+            | xcpretty || exit 1
+
+      - name: Boot simulator + smoke screenshot
+        run: |
+          xcrun simctl boot "iPhone 16" || true
+          xcodebuild -project NexLink.xcodeproj -scheme NexLink \
+            -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' build
+          APP=$(find ~/Library/Developer/Xcode/DerivedData -name "NexLink.app" -path "*Debug-iphonesimulator*" | head -1)
+          xcrun simctl install "iPhone 16" "$APP"
+          xcrun simctl launch "iPhone 16" com.nexlink.im
+          sleep 5
+          mkdir -p shots
+          xcrun simctl io "iPhone 16" screenshot shots/login.png
+          # 将来 M1 后可加：xcrun simctl push "iPhone 16" push.json（通知路径模拟）
+
+      - name: Upload screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-shots
+          path: shots/

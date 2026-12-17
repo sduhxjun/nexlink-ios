@@ -1,0 +1,51 @@
+# XcodeGen 工程描述（2026-12-17 M0）。
+# 为什么用 XcodeGen 而不是手写 .pbxproj：代码在 Windows 上编写，
+# .pbxproj 是机器生成格式无法手工维护；Mac/CI 侧 `brew install xcodegen` 后
+# 一条 `xcodegen generate` 即可产出 NexLink.xcodeproj。
+# 详见 README.md。
+name: NexLink
+options:
+  bundleIdPrefix: com.nexlink
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGNING_ALLOWED: "NO"        # 模拟器构建不签名（决议：仅模拟器）
+    CODE_SIGN_IDENTITY: ""
+targets:
+  NexLink:
+    type: application
+    platform: iOS
+    sources:
+      - path: NexLink
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nexlink.im
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait"
+        INFOPLIST_KEY_CFBundleDisplayName: NexLink
+        GENERATE_INFOPLIST_FILE: "YES"
+  NexLinkTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: NexLinkTests
+    dependencies:
+      - target: NexLink
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+schemes:
+  NexLink:
+    build:
+      targets:
+        NexLink: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - NexLinkTests
