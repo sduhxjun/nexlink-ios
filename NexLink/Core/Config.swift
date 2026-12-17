@@ -2,7 +2,7 @@ import Foundation
 
 /// 服务端端点与常量（M1）。
 /// 生产为 43 机 im-subscriber（nginx 443 → 127.0.0.1:8083），与安卓 AppConfig 对齐。
-enum NexConfig {
+enum Config {
     /// 登录/业务 REST 基址（im-subscriber）
     static let subscriberBase = URL(string: "https://sumik.com.cn/im-subscriber")!
     /// im-server 基址（消息同步类接口，M2 用）
