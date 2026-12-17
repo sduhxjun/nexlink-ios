@@ -15,9 +15,9 @@ final class ThemeTests: XCTestCase {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         color.getRed(&r, green: &g, blue: &b, alpha: &a)
         let tol = 1.0 / 510.0
-        XCTAssertEqual(r, CGFloat((hex >> 16) & 0xFF) / 255, accuracy: tol, "\(name).r", file: file, line: line)
-        XCTAssertEqual(g, CGFloat((hex >> 8) & 0xFF) / 255, accuracy: tol, "\(name).g", file: file, line: line)
-        XCTAssertEqual(b, CGFloat(hex & 0xFF) / 255, accuracy: tol, "\(name).b", file: file, line: line)
+        XCTAssertEqual(r, CGFloat((hex >> 16) & 0xFF) / 255.0, accuracy: tol, "\(name).r", file: file, line: line)
+        XCTAssertEqual(g, CGFloat((hex >> 8) & 0xFF) / 255.0, accuracy: tol, "\(name).g", file: file, line: line)
+        XCTAssertEqual(b, CGFloat(hex & 0xFF) / 255.0, accuracy: tol, "\(name).b", file: file, line: line)
         XCTAssertEqual(a, 1.0, accuracy: tol, "\(name).a", file: file, line: line)
     }
 
