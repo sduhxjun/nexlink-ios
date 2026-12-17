@@ -3,37 +3,53 @@ import XCTest
 
 /// M0 单测：主题 token 与安卓 ui/theme/Theme.kt 逐值一致性。
 /// L0 层基线：改安卓主题色 → 本组测试必须同步改（一致性裁决：安卓为规格）。
+///
+/// 颜色比较必须走分量+精度（assertHex），不能 UIColor 整体 ==：
+/// SwiftUI Color(hex:) → UIColor 转换链与 UIColor(red:...) 直构在分量末位
+/// 存在 1 ULP 浮点差（CI 实证：0.313726 vs 0.313725），整体相等会假红。
 final class ThemeTests: XCTestCase {
 
+    /// 取 UIColor 的 RGBA 分量，与期望 hex 逐通道比较（容差半格 1/510）。
+    private func assertHex(_ color: UIColor, _ hex: UInt32, _ name: String,
+                           file: StaticString = #filePath, line: UInt = #line) {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let tol = 1.0 / 510.0
+        XCTAssertEqual(r, CGFloat((hex >> 16) & 0xFF) / 255, accuracy: tol, "\(name).r", file: file, line: line)
+        XCTAssertEqual(g, CGFloat((hex >> 8) & 0xFF) / 255, accuracy: tol, "\(name).g", file: file, line: line)
+        XCTAssertEqual(b, CGFloat(hex & 0xFF) / 255, accuracy: tol, "\(name).b", file: file, line: line)
+        XCTAssertEqual(a, 1.0, accuracy: tol, "\(name).a", file: file, line: line)
+    }
+
     func testBrandColors() {
-        XCTAssertEqual(UIColor(NexColors.brand), UIColor(hex: 0x0F6B6B))
-        XCTAssertEqual(UIColor(NexColors.brandDeep), UIColor(hex: 0x0A5050))
-        XCTAssertEqual(UIColor(NexColors.brandTint), UIColor(hex: 0xE3F4EA))
-        XCTAssertEqual(UIColor(NexColors.accent), UIColor(hex: 0x42C770))
-        XCTAssertEqual(UIColor(NexColors.btnOnWhite), UIColor(hex: 0x0F7A55))
+        assertHex(UIColor(NexColors.brand), 0x0F6B6B, "brand")
+        assertHex(UIColor(NexColors.brandDeep), 0x0A5050, "brandDeep")
+        assertHex(UIColor(NexColors.brandTint), 0xE3F4EA, "brandTint")
+        assertHex(UIColor(NexColors.accent), 0x42C770, "accent")
+        assertHex(UIColor(NexColors.btnOnWhite), 0x0F7A55, "btnOnWhite")
     }
 
     func testSurfaceColors() {
-        XCTAssertEqual(UIColor(NexColors.listBg), UIColor(hex: 0xF8F6F0))
-        XCTAssertEqual(UIColor(NexColors.chatBg), UIColor(hex: 0xFCFCFC))
-        XCTAssertEqual(UIColor(NexColors.loginBg), UIColor(hex: 0xF2F0E9))
-        XCTAssertEqual(UIColor(NexColors.card), UIColor(hex: 0xFFFFFF))
-        XCTAssertEqual(UIColor(NexColors.card2), UIColor(hex: 0xF5F4F0))
-        XCTAssertEqual(UIColor(NexColors.press), UIColor(hex: 0xECEAE2))
+        assertHex(UIColor(NexColors.listBg), 0xF8F6F0, "listBg")
+        assertHex(UIColor(NexColors.chatBg), 0xFCFCFC, "chatBg")
+        assertHex(UIColor(NexColors.loginBg), 0xF2F0E9, "loginBg")
+        assertHex(UIColor(NexColors.card), 0xFFFFFF, "card")
+        assertHex(UIColor(NexColors.card2), 0xF5F4F0, "card2")
+        assertHex(UIColor(NexColors.press), 0xECEAE2, "press")
     }
 
     func testBubbleColors() {
         // PC 12-03 拍板：我方浅绿黑字；对方 #E0E0E0 + #D2D2D2 描边
-        XCTAssertEqual(UIColor(NexColors.bubbleMine), UIColor(hex: 0x9DF29F))
-        XCTAssertEqual(UIColor(NexColors.bubblePeer), UIColor(hex: 0xE0E0E0))
-        XCTAssertEqual(UIColor(NexColors.bubblePeerLine), UIColor(hex: 0xD2D2D2))
+        assertHex(UIColor(NexColors.bubbleMine), 0x9DF29F, "bubbleMine")
+        assertHex(UIColor(NexColors.bubblePeer), 0xE0E0E0, "bubblePeer")
+        assertHex(UIColor(NexColors.bubblePeerLine), 0xD2D2D2, "bubblePeerLine")
     }
 
     func testSemanticColors() {
-        XCTAssertEqual(UIColor(NexColors.unread), UIColor(hex: 0xE5484D))
-        XCTAssertEqual(UIColor(NexColors.danger), UIColor(hex: 0xB42318))
-        XCTAssertEqual(UIColor(NexColors.tick), UIColor(hex: 0x53BDEB))
-        XCTAssertEqual(UIColor(NexColors.pin), UIColor(hex: 0xC8A24A))
+        assertHex(UIColor(NexColors.unread), 0xE5484D, "unread")
+        assertHex(UIColor(NexColors.danger), 0xB42318, "danger")
+        assertHex(UIColor(NexColors.tick), 0x53BDEB, "tick")
+        assertHex(UIColor(NexColors.pin), 0xC8A24A, "pin")
     }
 
     func testTypeScale() {
@@ -52,14 +68,5 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(NexShape.card, 12)
         XCTAssertEqual(NexShape.field, 8)
         XCTAssertEqual(NexShape.dialog, 16)
-    }
-}
-
-extension UIColor {
-    convenience init(hex: UInt32, alpha: UInt32 = 0xFF) {
-        self.init(red: CGFloat((hex >> 16) & 0xFF) / 255,
-                  green: CGFloat((hex >> 8) & 0xFF) / 255,
-                  blue: CGFloat(hex & 0xFF) / 255,
-                  alpha: CGFloat(alpha) / 255)
     }
 }
