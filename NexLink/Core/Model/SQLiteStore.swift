@@ -61,6 +61,22 @@ final class SQLiteStore {
             description TEXT DEFAULT '', remark TEXT DEFAULT '', status INTEGER DEFAULT 0, isFriend INTEGER DEFAULT 0
         )
         """)
+        // AI 问答会话（M6，对齐安卓 Room v3 ai_sessions/ai_messages schema）
+        exec("""
+        CREATE TABLE IF NOT EXISTS ai_sessions (
+            sessionId TEXT PRIMARY KEY,
+            title TEXT DEFAULT '', model TEXT DEFAULT '',
+            createTime INTEGER DEFAULT 0, updateTime INTEGER DEFAULT 0
+        )
+        """)
+        exec("""
+        CREATE TABLE IF NOT EXISTS ai_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sessionId TEXT DEFAULT '', role TEXT DEFAULT 'user',
+            text TEXT DEFAULT '', seq INTEGER DEFAULT 0, createTime INTEGER DEFAULT 0
+        )
+        """)
+        exec("CREATE INDEX IF NOT EXISTS idx_ai_messages_session ON ai_messages(sessionId, seq)")
     }
 
     deinit { sqlite3_close(db) }
@@ -392,6 +408,7 @@ final class SQLiteStore {
     func clearAll() {
         queue.sync {
             exec("DELETE FROM messages"); exec("DELETE FROM conversations"); exec("DELETE FROM users")
+            exec("DELETE FROM ai_messages"); exec("DELETE FROM ai_sessions")
         }
     }
 
@@ -425,6 +442,97 @@ final class SQLiteStore {
             u.name = s.str(1); u.avatar = s.str(2); u.phone = s.str(3); u.mail = s.str(4)
             u.description = s.str(5); u.remark = s.str(6); u.status = Int(s.int(7)); u.isFriend = s.int(8) != 0
             return u
+        }
+    }
+
+    // MARK: - AI 会话（M6）
+
+    func upsertAiSession(_ e: AiSessionEntity) {
+        queue.sync {
+            let s = Stmt(db, """
+            INSERT INTO ai_sessions (sessionId, title, model, createTime, updateTime)
+            VALUES (?,?,?,?,?)
+            ON CONFLICT(sessionId) DO UPDATE SET
+                title=excluded.title, model=excluded.model,
+                createTime=excluded.createTime, updateTime=excluded.updateTime
+            """)
+            guard s.ok else { return }
+            s.bind(1, e.sessionId); s.bind(2, e.title); s.bind(3, e.model)
+            s.bind(4, e.createTime); s.bind(5, e.updateTime)
+            s.run()
+        }
+    }
+
+    /// 历史列表（updateTime 降序；空 updateTime 行靠 createTime 排在最后）
+    func aiSessions() -> [AiSessionEntity] {
+        queue.sync {
+            let s = Stmt(db, "SELECT sessionId, title, model, createTime, updateTime FROM ai_sessions ORDER BY CASE WHEN updateTime>0 THEN updateTime ELSE createTime END DESC")
+            guard s.ok else { return [] }
+            var out: [AiSessionEntity] = []
+            while s.step() {
+                out.append(AiSessionEntity(sessionId: s.str(0), title: s.str(1), model: s.str(2),
+                                           createTime: s.int(3), updateTime: s.int(4)))
+            }
+            return out
+        }
+    }
+
+    func aiSession(_ sessionId: String) -> AiSessionEntity? {
+        queue.sync {
+            let s = Stmt(db, "SELECT sessionId, title, model, createTime, updateTime FROM ai_sessions WHERE sessionId=?")
+            guard s.ok else { return nil }
+            s.bind(1, sessionId)
+            guard s.step() else { return nil }
+            return AiSessionEntity(sessionId: s.str(0), title: s.str(1), model: s.str(2),
+                                   createTime: s.int(3), updateTime: s.int(4))
+        }
+    }
+
+    /// 整段覆盖消息（安卓同款：先删后插，顺序即 seq；UI 所见即所存）
+    func replaceAiMessages(_ sessionId: String, _ msgs: [(role: String, text: String)], at time: Int64) {
+        queue.sync {
+            let del = Stmt(db, "DELETE FROM ai_messages WHERE sessionId=?")
+            if del.ok { del.bind(1, sessionId); del.run() }
+            let ins = Stmt(db, """
+            INSERT INTO ai_messages (sessionId, role, text, seq, createTime) VALUES (?,?,?,?,?)
+            """)
+            guard ins.ok else { return }
+            for (i, m) in msgs.enumerated() {
+                ins.reset()
+                ins.bind(1, sessionId); ins.bind(2, m.role); ins.bind(3, m.text)
+                ins.bind(4, Int64(i)); ins.bind(5, time + Int64(i))
+                ins.run()
+            }
+        }
+    }
+
+    func aiMessages(_ sessionId: String) -> [(role: String, text: String)] {
+        queue.sync {
+            let s = Stmt(db, "SELECT role, text FROM ai_messages WHERE sessionId=? ORDER BY seq ASC")
+            guard s.ok else { return [] }
+            s.bind(1, sessionId)
+            var out: [(String, String)] = []
+            while s.step() { out.append((s.str(0), s.str(1))) }
+            return out
+        }
+    }
+
+    func aiMessageCount(_ sessionId: String) -> Int {
+        queue.sync {
+            let s = Stmt(db, "SELECT COUNT(*) FROM ai_messages WHERE sessionId=?")
+            guard s.ok else { return 0 }
+            s.bind(1, sessionId)
+            guard s.step() else { return 0 }
+            return Int(s.int(0))
+        }
+    }
+
+    func deleteAiSession(_ sessionId: String) {
+        queue.sync {
+            let d1 = Stmt(db, "DELETE FROM ai_messages WHERE sessionId=?")
+            if d1.ok { d1.bind(1, sessionId); d1.run() }
+            let d2 = Stmt(db, "DELETE FROM ai_sessions WHERE sessionId=?")
+            if d2.ok { d2.bind(1, sessionId); d2.run() }
         }
     }
 }

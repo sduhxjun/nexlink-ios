@@ -7,6 +7,8 @@ enum Config {
     static let subscriberBase = URL(string: "https://sumik.com.cn/im-subscriber")!
     /// im-server 基址（消息同步类接口，M2 用）
     static let serverBase = URL(string: "https://sumik.com.cn/im-server")!
+    /// im-mcp 基址（NexLinkBot AI 问答，M6 用；对齐安卓 AppConfig.mcpBase）
+    static let mcpBase = "https://sumik.com.cn/im-mcp"
 
     /// iOS 端固定 clientType（服务端多端互踢按 appId:clientType 精确投递）
     static let clientType = "MOBILE"

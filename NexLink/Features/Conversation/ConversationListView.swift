@@ -44,6 +44,17 @@ struct ConversationListView: View {
             }
             .background(NexColors.listBg)
             .navigationTitle("消息")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    NavigationLink {
+                        AiChatView()
+                    } label: {
+                        Image(systemName: "sparkles")
+                            .foregroundColor(NexColors.brand)
+                    }
+                    .accessibilityLabel("AI 助手")
+                }
+            }
             .navigationDestination(for: ConversationEntity.self) { c in
                 ChatView(conv: c)
             }
