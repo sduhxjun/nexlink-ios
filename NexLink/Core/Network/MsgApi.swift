@@ -108,9 +108,9 @@ enum MsgApi {
         if !e.citeContent.isEmpty { body["citeContent"] = e.citeContent }
         switch e.contentType {
         case Messages.T_IMAGE:
-            body["imageContent"] = Messages.b64(encodeStrs(1, e.mediaUrl, 4, e.mediaName, 5, e.mediaSize))
+            body["imageContent"] = Messages.b64(encodeStrs([(1, e.mediaUrl), (4, e.mediaName), (5, e.mediaSize)]))
         case Messages.T_VOICE:
-            body["voiceContent"] = Messages.b64(encodeStrs(1, e.mediaUrl, 2, e.duration, 3, e.mediaSize))
+            body["voiceContent"] = Messages.b64(encodeStrs([(1, e.mediaUrl), (2, e.duration), (3, e.mediaSize)]))
         case Messages.T_VIDEO:
             var w = Pb.Writer()
             w.str(1, e.mediaUrl); w.str(2, e.thumbUrl); w.str(3, e.mediaName); w.str(4, e.mediaSize)
@@ -119,11 +119,11 @@ enum MsgApi {
             }
             body["videoContent"] = Messages.b64(w.toBytes())
         case Messages.T_FILE:
-            body["fileContent"] = Messages.b64(encodeStrs(1, e.mediaUrl, 2, e.mediaName, 3, e.mediaSize))
+            body["fileContent"] = Messages.b64(encodeStrs([(1, e.mediaUrl), (2, e.mediaName), (3, e.mediaSize)]))
         case Messages.T_FACE:
-            body["faceContent"] = Messages.b64(encodeStrs(1, e.faceName))
+            body["faceContent"] = Messages.b64(encodeStrs([(1, e.faceName)]))
         case Messages.T_GEO:
-            body["geoContent"] = Messages.b64(encodeStrs(1, e.locTitle, 2, e.locDesc, 3, e.lat, 4, e.lng))
+            body["geoContent"] = Messages.b64(encodeStrs([(1, e.locTitle), (2, e.locDesc), (3, e.lat), (4, e.lng)]))
         case Messages.T_VOIP:
             // 通话记录：Base64 voipContent proto（字段 1-5 对齐安卓 encodeVoip），jsonContent 兜底
             let v = MsgCodec.voipFromJson(e.jsonContent)
@@ -168,9 +168,9 @@ enum MsgApi {
 
     // MARK: - proto 短编码助手（对齐安卓 HttpApi encodeStrs 系列）
 
-    private static func encodeStrs(_ args: (Int, String)...) -> Data {
+    private static func encodeStrs(_ pairs: [(Int, String)]) -> Data {
         var w = Pb.Writer()
-        for (f, s) in args { w.str(f, s) }
+        for (f, s) in pairs { w.str(f, s) }
         return w.toBytes()
     }
 
