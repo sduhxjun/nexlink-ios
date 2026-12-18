@@ -52,6 +52,16 @@ final class ThemeTests: XCTestCase {
         assertHex(UIColor(NexColors.pin), 0xC8A24A, "pin")
     }
 
+    func testTextColors() {
+        // M2 补齐：对齐安卓 Theme.kt Name/Text/SubRow/Sub/Placeholder/Disabled
+        assertHex(UIColor(NexColors.textPrimary), 0x000000, "textPrimary")
+        assertHex(UIColor(NexColors.textBody), 0x1F2328, "textBody")
+        assertHex(UIColor(NexColors.textSubRow), 0x555555, "textSubRow")
+        assertHex(UIColor(NexColors.textSecondary), 0x6B7280, "textSecondary")
+        assertHex(UIColor(NexColors.textHint), 0x929AA5, "textHint")
+        assertHex(UIColor(NexColors.textDisabled), 0xB9BDC4, "textDisabled")
+    }
+
     func testTypeScale() {
         // 6 级字号，最小 11pt（安卓 Micro）
         XCTAssertEqual(NexType.h1.size, 20)

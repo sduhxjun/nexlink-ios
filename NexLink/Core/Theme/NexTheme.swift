@@ -58,6 +58,14 @@ enum NexColors {
     static let appAmber   = Color(hex: 0xDDA03A)
     static let appViolet  = Color(hex: 0x7E79A8)
     static let chipBg     = Color(hex: 0xEFEDE8)
+
+    // ---- 文字色（M2 补齐，对齐安卓 Theme.kt：Name/Text/Sub/Placeholder）----
+    static let textPrimary   = Color(hex: 0x000000)   // Name：会话名/联系人名
+    static let textBody      = Color(hex: 0x1F2328)   // Text：正文
+    static let textSubRow    = Color(hex: 0x555555)   // SubRow
+    static let textSecondary = Color(hex: 0x6B7280)   // Sub：消息预览/时间
+    static let textHint      = Color(hex: 0x929AA5)   // Placeholder
+    static let textDisabled  = Color(hex: 0xB9BDC4)   // Disabled / Mute（免打扰角标灰）
 }
 
 /// 6 级字号（最小 11pt），对齐安卓 NexType。

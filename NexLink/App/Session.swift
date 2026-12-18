@@ -28,7 +28,7 @@ final class Session: ObservableObject {
     func restore() async {
         if let result = await auth.restore() {
             offline = false   // restore 内部对网络失败返回成功即离线恢复，M2 细化
-            phase = .loggedIn(userName: result.userName)
+            enterMain(userName: result.userName, openId: result.openId)
         } else {
             phase = .loggedOut
         }
@@ -39,7 +39,7 @@ final class Session: ObservableObject {
         do {
             let result = try await auth.login(phone: phone, password: password)
             offline = false
-            phase = .loggedIn(userName: result.userName)
+            enterMain(userName: result.userName, openId: result.openId)
         } catch let e as ApiError {
             loginError = e.userMessage
         } catch {
@@ -47,7 +47,14 @@ final class Session: ObservableObject {
         }
     }
 
+    /// 登录成功/恢复成功 → 启动消息引擎（WS + 同步链）
+    private func enterMain(userName: String, openId: String) {
+        phase = .loggedIn(userName: userName)
+        ChatEngine.shared.start(ownerId: openId)
+    }
+
     func signOut() {
+        ChatEngine.shared.signOutCleanup()
         auth.logout()
         offline = false
         phase = .loggedOut

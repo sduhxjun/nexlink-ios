@@ -12,6 +12,15 @@ enum Config {
     static let clientType = "MOBILE"
     /// 鉴权走 Cookie `_a`（勿 Bearer——与 PC/安卓同口径）
     static let authCookieName = "_a"
+    /// 应用 ID（WS 握手参数，与安卓 AppConfig.APP_ID 一致）
+    static let appId = "imchat"
+    /// 客户端版本（WS 握手参数）
+    static let clientVersion = "1.0.0"
+
+    /// WebSocket 握手地址：https → wss（对齐安卓 AppConfig.wsUrl）
+    static var wsUrl: String {
+        "wss://" + "sumik.com.cn" + "/team-talk/handshake"
+    }
 
     /// token 有效期 12h；refreshToken 30 天（服务端下发为准，此处仅作兜底提示）
     static let tokenExpireFallback: TimeInterval = 43200

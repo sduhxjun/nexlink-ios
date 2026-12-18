@@ -20,20 +20,21 @@ struct NexLinkApp: App {
                         .background(NexColors.loginBg)
                 case .loggedIn(let name):
                     VStack(spacing: 0) {
-                        if session.offline {
-                            // 离线横幅（M2：WS onOpen 自动清除）
-                            Text("网络不可用，当前为离线模式")
+                        // 顶栏（对齐安卓顶栏样式）
+                        HStack {
+                            Text(name)
+                                .font(NexType.title.font)
+                                .foregroundColor(NexColors.textPrimary)
+                            Spacer()
+                            Button("退出登录") { session.signOut() }
                                 .font(NexType.caption.font)
-                                .frame(maxWidth: .infinity)
-                                .padding(6)
-                                .background(NexColors.warning.opacity(0.15))
-                                .foregroundColor(NexColors.warning)
+                                .foregroundColor(NexColors.textSecondary)
                         }
-                        // M2 占位：主界面骨架（会话列表）就位后替换
-                        Text("已登录：\(name)")
-                            .font(NexType.title.font)
-                        Button("退出登录") { session.signOut() }
-                            .padding(.top, 16)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(NexColors.card)
+                        // 会话列表（M2）；聊天页/通讯录/我的在 M3+ 逐块填充
+                        ConversationListView()
                     }
                 }
             }

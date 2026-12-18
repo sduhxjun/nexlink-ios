@@ -39,15 +39,58 @@ final class HttpClient {
     func post<T: Decodable>(_ path: String,
                             body: [String: Any],
                             as type: T.Type,
-                            replayOn401: Bool = true) async throws -> T {
-        var req = try jsonRequest(path: path, method: "POST", body: body)
+                            replayOn401: Bool = true,
+                            base: String = Config.subscriberBase.absoluteString) async throws -> T {
+        var req = try jsonRequest(path: path, method: "POST", body: body, base: base)
         applyAuth(&req)
 
         let (data, resp) = try await rawSend(req)
         if resp.statusCode == 401 && replayOn401 {
-            return try await refreshAndReplay(path: path, body: body, as: type)
+            return try await refreshAndReplay(path: path, body: body, as: type, base: base)
         }
         return try decode(data)
+    }
+
+    /// POST 并返回原始 body 数据（信封自行解析——消息同步接口字段弱类型，走 JsonRow）
+    func postBody(_ path: String,
+                  body: [String: Any],
+                  replayOn401: Bool = true,
+                  base: String = Config.subscriberBase.absoluteString) async throws -> Data {
+        var req = try jsonRequest(path: path, method: "POST", body: body, base: base)
+        applyAuth(&req)
+
+        let (data, resp) = try await rawSend(req)
+        if resp.statusCode == 401 && replayOn401 {
+            _ = try await refreshCredential()
+            return try await postBody(path: path, body: body, replayOn401: false, base: base)
+        }
+        guard (200..<300).contains(resp.statusCode) else {
+            throw ApiError.biz(code: String(resp.statusCode), message: "请求失败")
+        }
+        return data
+    }
+
+    /// GET 并返回原始 body 数据
+    func getBody(_ path: String,
+                 base: String = Config.subscriberBase.absoluteString) async throws -> Data {
+        var req = try jsonRequest(path: path, method: "GET", body: nil, base: base)
+        applyAuth(&req)
+
+        let (data, resp) = try await rawSend(req)
+        if resp.statusCode == 401 {
+            _ = try await refreshCredential()
+            var replay = try jsonRequest(path: path, method: "GET", body: nil, base: base)
+            applyAuth(&replay)
+            let (data2, resp2) = try await rawSend(replay)
+            guard (200..<300).contains(resp2.statusCode) else {
+                throw ApiError.biz(code: String(resp2.statusCode), message: "登录态校验失败")
+            }
+            return data2
+        }
+        guard (200..<300).contains(resp.statusCode) else {
+            throw ApiError.biz(code: String(resp.statusCode), message: "请求失败")
+        }
+        return data
     }
 
     /// GET（path 以 "/" 开头，拼在基址后）。401 → 续期 → **重放一次**（防递归）。
@@ -71,10 +114,11 @@ final class HttpClient {
         return try decode(data)
     }
 
-    /// 拼 URL：基址含路径段（/im-subscriber），不能用 URL(string:relativeTo:)——
+    /// 拼 URL：基址含路径段（/im-subscriber / /im-server），不能用 URL(string:relativeTo:)——
     /// 以 "/" 开头的相对 path 会丢基址路径段（踩坑记录）
-    private func jsonRequest(path: String, method: String, body: [String: Any]?) throws -> URLRequest {
-        guard let url = URL(string: Config.subscriberBase.absoluteString + path) else {
+    private func jsonRequest(path: String, method: String, body: [String: Any]?,
+                             base: String = Config.subscriberBase.absoluteString) throws -> URLRequest {
+        guard let url = URL(string: base + path) else {
             throw ApiError.badResponse("bad url: \(path)")
         }
         var req = URLRequest(url: url)
@@ -148,9 +192,10 @@ final class HttpClient {
 
     private func refreshAndReplay<T: Decodable>(path: String,
                                                 body: [String: Any],
-                                                as type: T.Type) async throws -> T {
+                                                as type: T.Type,
+                                                base: String) async throws -> T {
         _ = try await refreshCredential()
-        return try await post(path, body: body, as: type, replayOn401: false)
+        return try await post(path, body: body, as: type, replayOn401: false, base: base)
     }
 
     // MARK: - 内部
