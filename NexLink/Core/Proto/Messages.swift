@@ -186,7 +186,7 @@ enum Messages {
             }
         }
         if let f = c.fileContent {
-            w.msg(15) { fw in vw.str(1, f.fileUrl); fw.str(2, f.fileName); fw.str(3, f.fileSize) }
+            w.msg(15) { fw in fw.str(1, f.fileUrl); fw.str(2, f.fileName); fw.str(3, f.fileSize) }
         }
         if let f = c.faceContent {
             w.msg(16) { fw in fw.str(1, f.faceName); fw.str(2, f.faceUrl) }
@@ -507,6 +507,7 @@ enum Messages {
     static func decodeContentGeo(_ s: String?) -> WGeo? { decodeContent(s, decodeGeo) }
     static func decodeContentCard(_ s: String?) -> WCard? { decodeContent(s, decodeCard) }
     static func decodeContentVoip(_ s: String?) -> WVoip? { decodeContent(s, decodeVoip) }
+    static func decodeContentHtml(_ s: String?) -> WHtml? { decodeContent(s, decodeHtml) }
 
     private static func decodeContent<T>(_ b64OrJson: String?, _ parser: (Data) -> T) -> T? {
         guard let s = b64OrJson?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty,

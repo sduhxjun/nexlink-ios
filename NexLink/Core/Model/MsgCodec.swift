@@ -16,22 +16,24 @@ struct JsonRow {
     init(_ dict: [String: Any]) { self.dict = dict }
 
     /// 依次尝试多个键名（首个非 NSNull 且存在的键）
-    func raw(_ names: String...) -> Any? {
+    func rawArr(_ names: [String]) -> Any? {
         for n in names {
             if let v = dict[n], !(v is NSNull) { return v }
         }
         return nil
     }
 
+    func raw(_ names: String...) -> Any? { rawArr(names) }
+
     func str(_ names: String...) -> String? {
-        guard let v = raw(names) else { return nil }
+        guard let v = rawArr(names) else { return nil }
         if let s = v as? String { return s }
         if let n = v as? NSNumber { return n.stringValue }
         return nil
     }
 
     func int64(_ names: String...) -> Int64? {
-        guard let v = raw(names) else { return nil }
+        guard let v = rawArr(names) else { return nil }
         if let n = v as? NSNumber { return n.int64Value }
         if let s = v as? String { return Int64(s) }
         return nil
@@ -44,7 +46,7 @@ struct JsonRow {
 
     /// 布尔标志三形态兼容（Boolean / 0-1 数字 / "true"/"1" 字符串）——MsgCodec.truthy 同口径
     func truthy(_ names: String...) -> Bool {
-        guard let v = raw(names) else { return false }
+        guard let v = rawArr(names) else { return false }
         if let b = v as? Bool { return b }
         if let n = v as? NSNumber { return n.intValue != 0 }
         if let s = v as? String { return s == "true" || s == "1" }

@@ -10,7 +10,7 @@ enum MsgApi {
     /// 安卓 postOk/getOk 同语义：解信封，非 00000 抛错，返回 body 的 JsonRow。
     /// （M1 踩坑存档：直接在信封上解析业务字段会全错——安卓返回的是 body）
     private static func bodyRow(_ data: Data) throws -> JsonRow {
-        let env = JsonRow(data)
+        guard let env = JsonRow(data) else { throw ApiError.badResponse("bad json envelope") }
         guard env.str("code") == "00000" else {
             throw ApiError.biz(code: env.str("code") ?? "?????",
                                message: env.str("message") ?? "请求失败")
@@ -21,7 +21,7 @@ enum MsgApi {
 
     /// body 为数组形态
     private static func bodyArray(_ data: Data) throws -> [[String: Any]] {
-        let env = JsonRow(data)
+        guard let env = JsonRow(data) else { throw ApiError.badResponse("bad json envelope") }
         guard env.str("code") == "00000" else {
             throw ApiError.biz(code: env.str("code") ?? "?????",
                                message: env.str("message") ?? "请求失败")
@@ -171,8 +171,8 @@ enum MsgApi {
                 }
             }
         }
-        func ids(_ names: String...) -> Set<String> {
-            Set((j.raw(names) as? [Any])?.compactMap { el -> String? in
+        func ids(_ names: [String]) -> Set<String> {
+            Set((j.rawArr(names) as? [Any])?.compactMap { el -> String? in
                 if let s = el as? String { return s }
                 if let n = el as? NSNumber { return n.stringValue }
                 return nil

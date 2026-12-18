@@ -75,7 +75,7 @@ final class SQLiteStore {
 
     fileprivate final class Stmt {
         let p: OpaquePointer?
-        init(_ db: OpaquePointer?, _ sql: String) { p = prepare(db, sql) }
+        init(_ db: OpaquePointer?, _ sql: String) { p = Self.prepare(db, sql) }
         deinit { sqlite3_finalize(p) }
 
         private static func prepare(_ db: OpaquePointer?, _ sql: String) -> OpaquePointer? {

@@ -62,7 +62,7 @@ final class HttpClient {
         let (data, resp) = try await rawSend(req)
         if resp.statusCode == 401 && replayOn401 {
             _ = try await refreshCredential()
-            return try await postBody(path: path, body: body, replayOn401: false, base: base)
+            return try await postBody(path, body: body, replayOn401: false, base: base)
         }
         guard (200..<300).contains(resp.statusCode) else {
             throw ApiError.biz(code: String(resp.statusCode), message: "请求失败")

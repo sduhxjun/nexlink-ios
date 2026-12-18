@@ -126,14 +126,14 @@ final class ChatEngine: ObservableObject {
         case Messages.N_NEW_MSG:
             // 精准拉取：只同步被更新的会话（2026-12-13 决议：不再全量 syncAll）
             let j = json.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-            guard let j else { syncAll(); return }
+            guard let j else { syncAll(refreshAvatars: false); return }
             let jr = JsonRow(j)
             let conv = jr.str("conversationId", "sessionId") ?? ""
             if !conv.isEmpty {
                 try? await syncConversation(convId: conv, topicId: jr.str("topicId"))
                 reloadConversations()
             } else {
-                syncAll()
+                syncAll(refreshAvatars: false)
             }
         case Messages.N_CHAT_STATUS:
             // 状态即时通知：M2 靠 60s tick 的 statusSync 对账兜底
@@ -253,7 +253,7 @@ final class ChatEngine: ObservableObject {
         // 4.5 偏好回灌补跑（0 步跑在会话落库前会空转，会话齐后再跑一次才一致）
         await applyServerPrefs()
         // 5. 自己的资料回源（昵称/头像）
-        if let self1 = try? await MsgApi.userByOpenId(me), let s = self1, !s.name.isEmpty || !s.avatar.isEmpty {
+        if let s = try? await MsgApi.userByOpenId(me), !s.name.isEmpty || !s.avatar.isEmpty {
             var u = store.userById(me) ?? UserEntity(openId: me)
             if !s.name.isEmpty { u.name = s.name }
             if !s.avatar.isEmpty { u.avatar = s.avatar }
