@@ -151,7 +151,7 @@ final class ProtoTests: XCTestCase {
         let inner = Pb.Writer().with { w in
             w.strAlways(1, "你好")
         }.toBytes()
-        let j = JsonRow(textRowJSON(textBase64: Messages.b64(inner)))
+        let j = try XCTUnwrap(JsonRow(textRowJSON(textBase64: Messages.b64(inner))))
         let e = MsgCodec.fromRow(MsgRow(j), ownerId: "b")
         XCTAssertNotNil(e)
         XCTAssertEqual(e?.conversationId, "p2p:a:b")
@@ -161,39 +161,39 @@ final class ProtoTests: XCTestCase {
         XCTAssertEqual(e?.userSeq, 34)
         XCTAssertEqual(e?.status, MsgStatus.SENT)
         // 同一行，自己发送 → 发
-        let j2 = JsonRow(textRowJSON(textBase64: Messages.b64(inner)))
+        let j2 = try XCTUnwrap(JsonRow(textRowJSON(textBase64: Messages.b64(inner))))
         let e2 = MsgCodec.fromRow(MsgRow(j2), ownerId: "a")
         XCTAssertEqual(e2?.direction, 1)
     }
 
-    func testFromRowTextJsonObject() {
+    func testFromRowTextJsonObject() throws {
         // textContent 对象形态（服务端 JSON 变体）
         let data: Data = """
         {"sid":"s2","sendTime":1700000000000,"conversationId":"p2p:a:b","chatType":0,
          "senderId":"a","contentType":0,
          "textContent":{"text":"对象文本","msgAtUsers":["u1"]},"readFlag":true}
         """.data(using: .utf8)!
-        let e = MsgCodec.fromRow(MsgRow(JsonRow(data)), ownerId: "b")
+        let e = MsgCodec.fromRow(MsgRow(try XCTUnwrap(JsonRow(data))), ownerId: "b")
         XCTAssertEqual(e?.text, "对象文本")
         XCTAssertEqual(e?.atUsers, "[\"u1\"]")
         XCTAssertEqual(e?.status, MsgStatus.READ)   // 他端已读（收方向）
     }
 
-    func testFromRowStatusFlags() {
-        func row(_ flags: String) -> MessageEntity? {
+    func testFromRowStatusFlags() throws {
+        func row(_ flags: String) throws -> MessageEntity? {
             let data: Data = """
             {"sid":"s3","sendTime":1700000000000,"conversationId":"p2p:a:b","chatType":0,
              "senderId":"a","contentType":0,"textContent":"e30",\(flags)}
             """.data(using: .utf8)!
-            return MsgCodec.fromRow(MsgRow(JsonRow(data)), ownerId: "b")
+            return MsgCodec.fromRow(MsgRow(try XCTUnwrap(JsonRow(data))), ownerId: "b")
         }
-        XCTAssertEqual(row("\"withdrawFlag\":true")?.status, MsgStatus.WITHDRAWN)
-        XCTAssertEqual(row("\"deleteFlag\":1")?.status, MsgStatus.DELETED)
-        XCTAssertEqual(row("\"readFlag\":\"1\"")?.status, MsgStatus.READ)
-        XCTAssertEqual(row("\"readFlag\":false")?.status, MsgStatus.SENT)
+        XCTAssertEqual(try row("\"withdrawFlag\":true")?.status, MsgStatus.WITHDRAWN)
+        XCTAssertEqual(try row("\"deleteFlag\":1")?.status, MsgStatus.DELETED)
+        XCTAssertEqual(try row("\"readFlag\":\"1\"")?.status, MsgStatus.READ)
+        XCTAssertEqual(try row("\"readFlag\":false")?.status, MsgStatus.SENT)
     }
 
-    func testFromRowSnakeCaseKeys() {
+    func testFromRowSnakeCaseKeys() throws {
         // snake_case 键名形态（服务端双形态并存）
         let data: Data = """
         {"msgId":"s4","send_time":1700000000000,"conversation_id":"p2p:a:b","chat_type":0,
@@ -202,7 +202,7 @@ final class ProtoTests: XCTestCase {
              w.str(1, "http://f/1"); w.str(2, "报告.pdf"); w.str(3, "2048")
          }.toBytes()))"}
         """.data(using: .utf8)!
-        let e = MsgCodec.fromRow(MsgRow(JsonRow(data)), ownerId: "b")
+        let e = MsgCodec.fromRow(MsgRow(try XCTUnwrap(JsonRow(data))), ownerId: "b")
         XCTAssertEqual(e?.sid, "s4")
         XCTAssertEqual(e?.sendTime, 1_700_000_000_000)
         XCTAssertEqual(e?.mediaName, "报告.pdf")
@@ -210,25 +210,25 @@ final class ProtoTests: XCTestCase {
         XCTAssertEqual(e?.mediaSize, "2048")
     }
 
-    func testMsgPageParse() {
+    func testMsgPageParse() throws {
         let data: Data = """
         {"msgList":[{"sid":"a","sendTime":1,"conversationId":"c","contentType":0}],
          "hasMore":true,"nextSeq":"99","totalCount":10}
         """.data(using: .utf8)!
-        let p = MsgPage(JsonRow(data))
+        let p = MsgPage(try XCTUnwrap(JsonRow(data)))
         XCTAssertEqual(p.msgList.count, 1)
         XCTAssertTrue(p.hasMore)
         XCTAssertEqual(p.nextSeq, "99")
     }
 
-    func testServerPrefsParse() {
+    func testServerPrefsParse() throws {
         // 契约（PC AuthService::applyPrefsFromJson）：topList[{accountId,type:1|4|7}] + 三列表
         let data: Data = """
         {"code":"00000","body":{"topList":[{"accountId":"u1","type":1},{"accountId":"g1","type":4}],
          "userDisturbList":["u9"],"groupDisturbList":["g9"],"forumDisturbList":["f9"]}}
         """.data(using: .utf8)!
         // 直接测解析语义（MsgApi.serverPrefs 走网络，这里复用同构字段断言）
-        let env = JsonRow(data)
+        let env = try XCTUnwrap(JsonRow(data))
         XCTAssertEqual(env.str("code"), "00000")
         let body = JsonRow(env.raw("body") as! [String: Any])
         let tops = body.raw("topList") as! [[String: Any]]
