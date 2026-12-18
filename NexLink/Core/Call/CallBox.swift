@@ -44,15 +44,17 @@ final class AgoraCallBox: NSObject, CallEngineBox, AgoraRtcEngineDelegate {
         let opts = AgoraRtcChannelMediaOptions()
         opts.channelProfile = .communication
         opts.clientRoleType = .broadcaster
-        opts.autoSubscribeAudio = NSNumber(value: true)
-        opts.publishMicrophoneTrack = NSNumber(value: true)
-        opts.autoSubscribeVideo = NSNumber(value: false)
-        opts.publishCameraTrack = NSNumber(value: false)
-        // 4.x [4/4] 变体：byUserAccount + byToken + mediaOptions（无 delegate 参数，
-        // 回调统一走 sharedEngine 注册的 delegate）
-        _ = e.joinChannel(byUserAccount: account,
-                          byToken: token.isEmpty ? nil : token,
+        // 4.6.x Swift 桥接：这些属性是 Bool（Objective-C BOOL），不是 NSNumber
+        opts.autoSubscribeAudio = true
+        opts.publishMicrophoneTrack = true
+        opts.autoSubscribeVideo = false
+        opts.publishCameraTrack = false
+        // 4.x [4/4] 变体：Swift 桥接标签顺序 byToken:channelId:userAccount:（ObjC selector
+        // joinChannelByToken:channelId:userAccount:mediaOptions:joinSuccessBlock），
+        // 无 delegate 参数，回调统一走 sharedEngine 注册的 delegate
+        _ = e.joinChannel(byToken: token.isEmpty ? nil : token,
                           channelId: channel,
+                          userAccount: account,
                           mediaOptions: opts,
                           joinSuccess: nil)
     }
