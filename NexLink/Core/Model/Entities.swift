@@ -56,7 +56,7 @@ struct MessageEntity: Equatable {
     var direction: Int = 0           // 0 收 / 1 发
 }
 
-struct ConversationEntity {
+struct ConversationEntity: Hashable {
     var sessionId: String            // 主键
     var type: Int = ConvType.P2P
     var peerId: String = ""

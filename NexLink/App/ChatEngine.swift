@@ -19,7 +19,7 @@ final class ChatEngine: ObservableObject {
     /// 当前打开的聊天页会话 id（打开时不计未读，对齐安卓 activeConv）
     var activeConv: String = ""
 
-    private let store: SQLiteStore
+    let store: SQLiteStore   // internal：聊天页直接读本地库（消息分页，军规矩：全部走 worker 队列）
     private var ws: WsClient?
     private(set) var ownerId: String = ""
     private var syncRunning = false
@@ -52,9 +52,22 @@ final class ChatEngine: ObservableObject {
         reloadConversations()
         startWs()
         ensureTickLoop()
+        // 启动恢复在途消息（对齐安卓 resendPendingOnBoot：超时置失败，未超时重发）
+        resendPendingOnBoot()
         // WS 未通时也先拉一轮（离线恢复路径：本地库秒开 + 尽力刷新）
         Task { [weak self] in
             self?.onConnected()
+        }
+    }
+
+    /// 启动/重连后恢复在途消息（仅 SENDING；SEND_FAILED 留给用户手动重发）
+    private func resendPendingOnBoot() {
+        for e in store.allPending() {
+            if now() - e.sendTime > Self.ackTimeoutMs {
+                store.setStatusByMid(e.mid, MsgStatus.SEND_FAILED)
+                continue
+            }
+            deliver(e)
         }
     }
 
@@ -123,6 +136,16 @@ final class ChatEngine: ObservableObject {
 
     private func onNotify(type: Int, json: String) async {
         switch type {
+        case Messages.N_SERVER_ACK:
+            // 发送 ACK：contextId 回填 sid/seq 置已送达（对齐安卓 N_SERVER_ACK 分支）
+            let j = json.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            guard let j else { return }
+            let jr = JsonRow(j)
+            let ctx = jr.str("contextId") ?? ""
+            guard !ctx.isEmpty else { return }
+            await ackMessage(contextId: ctx,
+                             sid: jr.str("messageId") ?? "",
+                             seq: jr.int64("sequence") ?? 0)
         case Messages.N_NEW_MSG:
             // 精准拉取：只同步被更新的会话（2026-12-13 决议：不再全量 syncAll）
             let j = json.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
@@ -553,7 +576,224 @@ final class ChatEngine: ObservableObject {
         }
         // 偏好回灌（多端置顶/免打扰漂移兜底）
         await applyServerPrefs()
+        // ACK 巡检：30s 未确认置失败（对齐安卓 ackWatchdogLoop 的 5s 轮询，这里 60s tick 兜底）
+        ackWatchdogPass()
         reloadConversations()
+    }
+
+    // MARK: - 发送链路（M3，逐行对齐安卓 ChatEngine 910-1290）
+
+    /// ACK 超时（安卓 ACK_TIMEOUT_MS 同值）
+    private static let ackTimeoutMs: Int64 = 30_000
+
+    func sendText(_ conv: ConversationEntity, _ text: String,
+                  atUsers: [String] = [], citeId: String = "", citeContent: String = "",
+                  topicId: String = "") {
+        var e = baseOutgoing(conv, topicId)
+        e.contentType = Messages.T_TEXT
+        e.text = text
+        if let d = try? JSONSerialization.data(withJSONObject: atUsers) {
+            e.atUsers = String(data: d, encoding: .utf8) ?? ""
+        }
+        e.citeMessageId = citeId
+        e.citeContent = citeContent
+        sendLocal(e)
+    }
+
+    /// 出站消息基底（对齐安卓 baseOutgoing）：contextId=UUID 无连字符、社区 topicId=会话 id
+    private func baseOutgoing(_ conv: ConversationEntity, _ topicIdOverride: String = "") -> MessageEntity {
+        var e = MessageEntity()
+        e.contextId = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        e.conversationId = conv.sessionId
+        e.chatType = conv.type == ConvType.GROUP ? Messages.CHAT_P2G
+            : (conv.type == ConvType.FORUM ? Messages.CHAT_FORUM : Messages.CHAT_P2P)
+        e.senderId = ownerId
+        e.senderName = userName()
+        e.senderType = Messages.U_NORMAL
+        e.receiverId = conv.peerId
+        e.receiverType = conv.type == ConvType.GROUP ? Messages.U_GROUP
+            : (conv.type == ConvType.FORUM ? Messages.U_FORUM : Messages.U_NORMAL)
+        // 社区频道消息：topicId 必须是频道 ID（"forumId:频道名"），不能拿会话 ID 充数
+        if !topicIdOverride.isEmpty {
+            e.topicId = topicIdOverride
+        } else if conv.type == ConvType.FORUM {
+            e.topicId = conv.sessionId
+        }
+        e.sendTime = now()
+        e.direction = 1
+        e.status = MsgStatus.SENDING
+        return e
+    }
+
+    private func userName() -> String {
+        HttpClient.shared.credentialProvider()?.userName ?? ""
+    }
+
+    private func sendLocal(_ e0: MessageEntity) {
+        var e = e0
+        store.insertMessage(e)
+        e.mid = store.messageByContextId(e.conversationId, e.contextId)?.mid ?? 0
+        touchConversationForOutgoing(e)
+        deliver(e)
+        notifyUi(e.conversationId)
+    }
+
+    /// 自己发消息：会话时间/摘要前推（不增未读）
+    private func touchConversationForOutgoing(_ e: MessageEntity) {
+        guard var cur = store.conversationById(e.conversationId) else { return }
+        cur.lastMsgTime = e.sendTime
+        cur.lastMsgSummary = MsgCodec.summary(e)
+        cur.updatedAt = now()
+        store.updateConversationFields(cur)
+        reloadConversations()
+    }
+
+    /// WS 优先，REST 兜底（对齐安卓 deliver）
+    private func deliver(_ e: MessageEntity) {
+        let content = buildFrame(e)
+        if let ws, ws.isConnected {
+            if ws.send(content) { return }   // 等 ACK（watchdog 30s 兜底置失败）
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await MsgApi.restSend(e)
+                await self.ackMessage(contextId: e.contextId, sid: "", seq: 0)
+            } catch {
+                await self.markFailed(e.contextId)
+            }
+        }
+    }
+
+    /// 出站帧组装（对齐安卓 buildFrame：PChatsMsg 全内容编码 + PHeader）。
+    /// static 纯函数：只读 e 字段，L0 黄金字节测试直接调用。
+    static func buildFrame(_ e: MessageEntity) -> Messages.PProtoMsg {
+        let atUsers: [String] = {
+            guard let d = e.atUsers.data(using: .utf8),
+                  let arr = try? JSONSerialization.jsonObject(with: d) as? [String] else { return [] }
+            return arr
+        }()
+        var chats = Messages.PChatsMsg()
+        chats.chatType = e.chatType
+        chats.topicId = e.topicId
+        chats.citeMessageId = e.citeMessageId
+        chats.citeMessageContent = e.citeContent
+        chats.contentType = e.contentType
+        switch e.contentType {
+        case Messages.T_TEXT:
+            chats.textContent = Messages.WText(text: e.text, atUsers: atUsers)
+        case Messages.T_IMAGE:
+            chats.imageContent = Messages.WImage(imageUrl: e.mediaUrl, imageName: e.mediaName, imageSize: e.mediaSize)
+        case Messages.T_VOICE:
+            chats.voiceContent = Messages.WVoice(voiceUrl: e.mediaUrl, duration: e.duration, voiceSize: e.mediaSize)
+        case Messages.T_VIDEO:
+            var v = Messages.WVideo()
+            v.videoUrl = e.mediaUrl; v.thumbUrl = e.thumbUrl
+            v.videoName = e.mediaName; v.videoSize = e.mediaSize
+            if !e.miniThumbUrl.isEmpty {
+                v.jsonParam = "{\"miniThumbUrl\":\"\(e.miniThumbUrl)\"}"
+            }
+            chats.videoContent = v
+        case Messages.T_FILE:
+            chats.fileContent = Messages.WFile(fileUrl: e.mediaUrl, fileName: e.mediaName, fileSize: e.mediaSize)
+        case Messages.T_FACE:
+            chats.faceContent = Messages.WFace(faceName: e.faceName)
+        case Messages.T_GEO:
+            chats.geoContent = Messages.WGeo(title: e.locTitle, desc: e.locDesc, latitude: e.lat, longitude: e.lng)
+        case Messages.T_VOIP:
+            chats.voipContent = MsgCodec.voipFromJson(e.jsonContent)
+            chats.jsonContent = e.jsonContent
+        default:
+            if !e.text.isEmpty { chats.textContent = Messages.WText(text: e.text) }
+        }
+        var msg = Messages.PProtoMsg()
+        msg.msgType = Messages.MT_CHAT
+        msg.header = Messages.PHeader(
+            messageId: UUID().uuidString.replacingOccurrences(of: "-", with: ""),
+            sender: Messages.PSender(type: Messages.U_NORMAL, senderId: e.senderId, senderName: e.senderName),
+            receiver: Messages.PReceiver(type: e.receiverType, receiverId: e.receiverId, receiverName: e.receiverId),
+            contextId: e.contextId,
+            sendTime: e.sendTime)
+        msg.chatsMsg = chats
+        return msg
+    }
+
+    /// 服务端 ACK / REST 成功回执：按 contextId 回填 sid/seq 置已送达
+    func ackMessage(contextId: String, sid: String, seq: Int64) async {
+        guard let e = findPending(contextId) else { return }
+        store.ackByContextId(e.conversationId, contextId, sid, seq)
+        if let updated = store.messageByContextId(e.conversationId, contextId),
+           updated.status == MsgStatus.SENT {
+            notifyUi(e.conversationId)
+        }
+    }
+
+    private func findPending(_ contextId: String) -> MessageEntity? {
+        // contextId 全局唯一（UUID），按在途列表找（不依赖 convId 反查）
+        store.allPending().first { $0.contextId == contextId }
+    }
+
+    func markFailed(_ contextId: String) {
+        guard let e = findPending(contextId) else { return }
+        store.setStatusByMid(e.mid, MsgStatus.SEND_FAILED)
+        notifyUi(e.conversationId)
+    }
+
+    /// ACK 巡检：30s 未确认置失败（对齐安卓 ackWatchdogLoop；挂在 tick 循环里跑，M3 简化为每次 tick 顺带巡检）
+    func ackWatchdogPass() {
+        let cutoff = now() - Self.ackTimeoutMs
+        for e in store.allPending() where e.sendTime < cutoff {
+            store.setStatusByMid(e.mid, MsgStatus.SEND_FAILED)
+            notifyUi(e.conversationId)
+        }
+    }
+
+    /// 重发（复用原 contextId：直接重新 deliver，替换原气泡）
+    func resend(_ e: MessageEntity) {
+        var r = e
+        r.status = MsgStatus.SENDING
+        r.sendTime = now()
+        store.updateMessage(r)
+        deliver(r)
+        notifyUi(r.conversationId)
+    }
+
+    /// 撤回（返回 nil=成功；否则错误文案，对齐安卓 withdraw）
+    func withdraw(_ e: MessageEntity) async -> String? {
+        do {
+            try await MsgApi.withdrawMsg(userId: ownerId, sid: e.sid)
+            store.setStatusBySid(e.sid, MsgStatus.WITHDRAWN)
+            refreshConvSummary(e.conversationId)
+            reloadConversations()
+            return nil
+        } catch let err as ApiError {
+            return err.userMessage
+        } catch {
+            return "撤回失败"
+        }
+    }
+
+    func deleteLocally(_ e: MessageEntity) {
+        store.setStatusBySid(e.sid, MsgStatus.DELETED)
+        refreshConvSummary(e.conversationId)
+        reloadConversations()
+    }
+
+    private func refreshConvSummary(_ convId: String) {
+        guard let last = store.lastMessageByConv(convId), let c = store.conversationById(convId) else { return }
+        var next = c
+        next.lastMsgSummary = MsgCodec.summary(last)
+        next.lastMsgTime = last.sendTime
+        store.updateConversationFields(next)
+    }
+
+    /// UI 通知（聊天页消息流 + 会话列表）
+    let uiEvents = PassthroughSubject<String, Never>()   // conversationId
+    private func notifyUi(_ convId: String) {
+        DispatchQueue.main.async { [weak self] in
+            self?.uiEvents.send(convId)
+            self?.reloadConversations()
+        }
     }
 
     private func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }

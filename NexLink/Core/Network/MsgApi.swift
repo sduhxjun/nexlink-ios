@@ -89,6 +89,96 @@ enum MsgApi {
         ], base: serverBase)
     }
 
+    // MARK: - 发送 / 撤回 / 删除（M3，对齐安卓 HttpApi.restSend + withdraw/delete）
+
+    /// REST 发送 body 组装（纯函数，L0 可测；逐行对齐安卓 HttpApi.restSend 645-684 行）。
+    /// textContent 走 JSON 对象；富媒体走 Base64 proto（服务端 fastjson 只认 Base64 串）。
+    static func restSendBody(_ e: MessageEntity) -> [String: Any] {
+        var body: [String: Any] = [
+            "chatType": e.chatType,
+            "contentType": e.contentType,
+            "senderId": e.senderId,
+            "senderType": 1,
+            "receiverId": e.receiverId,
+            "receiverType": e.receiverType,
+            "contextId": e.contextId,
+        ]
+        if !e.topicId.isEmpty { body["topicId"] = e.topicId }
+        if !e.citeMessageId.isEmpty { body["citeMessageId"] = e.citeMessageId }
+        if !e.citeContent.isEmpty { body["citeContent"] = e.citeContent }
+        switch e.contentType {
+        case Messages.T_IMAGE:
+            body["imageContent"] = Messages.b64(encodeStrs(1, e.mediaUrl, 4, e.mediaName, 5, e.mediaSize))
+        case Messages.T_VOICE:
+            body["voiceContent"] = Messages.b64(encodeStrs(1, e.mediaUrl, 2, e.duration, 3, e.mediaSize))
+        case Messages.T_VIDEO:
+            var w = Pb.Writer()
+            w.str(1, e.mediaUrl); w.str(2, e.thumbUrl); w.str(3, e.mediaName); w.str(4, e.mediaSize)
+            if !e.miniThumbUrl.isEmpty {
+                w.str(5, "{\"miniThumbUrl\":\"\(jsonEsc(e.miniThumbUrl))\"}")
+            }
+            body["videoContent"] = Messages.b64(w.toBytes())
+        case Messages.T_FILE:
+            body["fileContent"] = Messages.b64(encodeStrs(1, e.mediaUrl, 2, e.mediaName, 3, e.mediaSize))
+        case Messages.T_FACE:
+            body["faceContent"] = Messages.b64(encodeStrs(1, e.faceName))
+        case Messages.T_GEO:
+            body["geoContent"] = Messages.b64(encodeStrs(1, e.locTitle, 2, e.locDesc, 3, e.lat, 4, e.lng))
+        case Messages.T_VOIP:
+            // 通话记录：Base64 voipContent proto（字段 1-5 对齐安卓 encodeVoip），jsonContent 兜底
+            let v = MsgCodec.voipFromJson(e.jsonContent)
+            var w = Pb.Writer()
+            w.str(1, v.callType); w.str(2, v.callStatus); w.str(3, v.callTime)
+            w.str(4, v.callDuration); w.str(5, v.callResult)
+            body["voipContent"] = Messages.b64(w.toBytes())
+        default:
+            let atUsers: [String] = {
+                guard let d = e.atUsers.data(using: .utf8),
+                      let arr = try? JSONSerialization.jsonObject(with: d) as? [String] else { return [] }
+                return arr
+            }()
+            body["textContent"] = ["text": e.text, "msgAtUsers": atUsers]
+        }
+        if !e.jsonContent.isEmpty { body["jsonContent"] = e.jsonContent }
+        return body
+    }
+
+    /// POST /im-server/session-chat-msg/send（WS 断连时的兜底通道）
+    static func restSend(_ e: MessageEntity) async throws {
+        let d = try await HttpClient.shared.postBody("/session-chat-msg/send",
+                                                     body: restSendBody(e), base: serverBase)
+        _ = try bodyRow(d)   // 信封非 00000 抛错
+    }
+
+    /// POST /im-server/session-chat-msg/withdraw
+    static func withdrawMsg(userId: String, sid: String) async throws {
+        let d = try await HttpClient.shared.postBody("/session-chat-msg/withdraw", body: [
+            "userId": userId, "sid": sid,
+        ], base: serverBase)
+        _ = try bodyRow(d)
+    }
+
+    /// POST /im-server/session-chat-msg/delete
+    static func deleteMsg(userId: String, sid: String) async throws {
+        let d = try await HttpClient.shared.postBody("/session-chat-msg/delete", body: [
+            "userId": userId, "sid": sid,
+        ], base: serverBase)
+        _ = try bodyRow(d)
+    }
+
+    // MARK: - proto 短编码助手（对齐安卓 HttpApi encodeStrs 系列）
+
+    private static func encodeStrs(_ args: (Int, String)...) -> Data {
+        var w = Pb.Writer()
+        for (f, s) in args { w.str(f, s) }
+        return w.toBytes()
+    }
+
+    private static func jsonEsc(_ s: String) -> String {
+        s.replacingOccurrences(of: "\\", with: "\\\\")
+         .replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
     // MARK: - 社区发现
 
     struct ForumMapItem {

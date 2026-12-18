@@ -59,6 +59,14 @@ enum NexColors {
     static let appViolet  = Color(hex: 0x7E79A8)
     static let chipBg     = Color(hex: 0xEFEDE8)
 
+    // ---- 文件气泡徽标（对齐安卓 2026-12-17 微信样式配色）----
+    static let fileW      = Color(hex: 0x3A7BEF)   // Word 蓝
+    static let fileX      = Color(hex: 0x21A566)   // Excel 绿
+    static let fileP      = Color(hex: 0xED6C36)   // PPT 橙
+    static let filePdf    = Color(hex: 0xE9443B)   // PDF 红
+    static let fileTxt    = Color(hex: 0x7E8C9C)   // TXT/其他 灰
+    static let fileCsv    = Color(hex: 0x5BA854)   // CSV 绿
+
     // ---- 文字色（M2 补齐，对齐安卓 Theme.kt：Name/Text/Sub/Placeholder）----
     static let textPrimary   = Color(hex: 0x000000)   // Name：会话名/联系人名
     static let textBody      = Color(hex: 0x1F2328)   // Text：正文

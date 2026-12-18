@@ -218,6 +218,78 @@ final class SQLiteStore {
         }
     }
 
+    // MARK: - 消息查询（M3 聊天页）
+
+    /// 会话消息分页（时间正序返回）：取 mid < beforeMid 的最近 limit 条；beforeMid=0 取最新一页。
+    /// 对齐安卓 MessageDao.observeByConv 的 PAGE 窗口语义。
+    func messagesByConv(_ convId: String, limit: Int = 20, beforeMid: Int64 = 0) -> [MessageEntity] {
+        queue.sync {
+            let sql: String
+            if beforeMid > 0 {
+                sql = "SELECT \(SQLiteStore.msgCols) FROM messages WHERE conversationId=? AND mid<? ORDER BY mid DESC LIMIT ?"
+            } else {
+                sql = "SELECT \(SQLiteStore.msgCols) FROM messages WHERE conversationId=? ORDER BY mid DESC LIMIT ?"
+            }
+            let s = Stmt(db, sql)
+            guard s.ok else { return [] }
+            s.bind(1, convId)
+            if beforeMid > 0 { s.bind(2, beforeMid) }
+            s.bind(beforeMid > 0 ? 3 : 2, Int64(limit))
+            var out: [MessageEntity] = []
+            while s.step() { out.append(SQLiteStore.msgFrom(s)) }
+            return out.reversed()   // 库里倒序取，反转成时间正序供列表渲染
+        }
+    }
+
+    /// 服务端 ACK：按 contextId 回填 sid/seq 并置已送达（对齐安卓 ackByContextId）
+    func ackByContextId(_ convId: String, _ contextId: String, _ sid: String, _ seq: Int64) {
+        queue.sync {
+            let s = Stmt(db, """
+            UPDATE messages SET sid=?,
+                sequence=CASE WHEN ?>? THEN ? ELSE sequence END,
+                userSeq=CASE WHEN ?>? THEN ? ELSE userSeq END,
+                status=?
+            WHERE conversationId=? AND contextId=? AND status=?
+            """)
+            guard s.ok else { return }
+            s.bind(1, sid); s.bind(2, seq); s.bind(3, seq); s.bind(4, seq)
+            s.bind(5, seq); s.bind(6, seq); s.bind(7, seq); s.bind(8, MsgStatus.SENT)
+            s.bind(9, convId); s.bind(10, contextId); s.bind(11, MsgStatus.SENDING)
+            s.run()
+        }
+    }
+
+    /// 按 mid 置状态（不判单调——SEND_FAILED > SENDING 由调用方保证）
+    func setStatusByMid(_ mid: Int64, _ status: Int) {
+        queue.sync {
+            let s = Stmt(db, "UPDATE messages SET status=? WHERE mid=?")
+            guard s.ok else { return }
+            s.bind(1, status); s.bind(2, mid)
+            s.run()
+        }
+    }
+
+    /// 全部在途消息（ACK watchdog / 启动重发用，对齐安卓 allPending）
+    func allPending() -> [MessageEntity] {
+        queue.sync {
+            let s = Stmt(db, "SELECT \(SQLiteStore.msgCols) FROM messages WHERE status=? AND direction=1")
+            guard s.ok else { return [] }
+            s.bind(1, MsgStatus.SENDING)
+            var out: [MessageEntity] = []
+            while s.step() { out.append(SQLiteStore.msgFrom(s)) }
+            return out
+        }
+    }
+
+    func messageByMid(_ mid: Int64) -> MessageEntity? {
+        queue.sync {
+            let s = Stmt(db, "SELECT \(SQLiteStore.msgCols) FROM messages WHERE mid=? LIMIT 1")
+            guard s.ok else { return nil }
+            s.bind(1, mid)
+            return s.step() ? SQLiteStore.msgFrom(s) : nil
+        }
+    }
+
     /// 查指定状态与方向的行（红点回减用：READ 升级前 direction=0 且 status=SENT）
     func messageBySidFull(_ sid: String) -> MessageEntity? { messageBySid(sid) }
 

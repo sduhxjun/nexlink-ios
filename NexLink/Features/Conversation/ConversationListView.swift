@@ -10,38 +10,44 @@ struct ConversationListView: View {
     @State private var cancellables = Set<AnyCancellable>()
 
     var body: some View {
-        VStack(spacing: 0) {
-            if offlineBanner {
-                Text("网络不可用，当前为离线模式")
-                    .font(NexType.caption.font)
-                    .frame(maxWidth: .infinity)
-                    .padding(6)
-                    .background(NexColors.warning.opacity(0.15))
-                    .foregroundColor(NexColors.warning)
-            }
-            if engine.conversations.isEmpty {
-                VStack(spacing: 8) {
-                    Text("暂无会话")
-                        .font(NexType.body.font)
-                        .foregroundColor(NexColors.textHint)
-                    Text("发一条消息开始聊天")
+        NavigationStack {
+            VStack(spacing: 0) {
+                if offlineBanner {
+                    Text("网络不可用，当前为离线模式")
                         .font(NexType.caption.font)
-                        .foregroundColor(NexColors.textHint)
+                        .frame(maxWidth: .infinity)
+                        .padding(6)
+                        .background(NexColors.warning.opacity(0.15))
+                        .foregroundColor(NexColors.warning)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(NexColors.listBg)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(engine.conversations, id: \.sessionId) { c in
-                            row(c)
+                if engine.conversations.isEmpty {
+                    VStack(spacing: 8) {
+                        Text("暂无会话")
+                            .font(NexType.body.font)
+                            .foregroundColor(NexColors.textHint)
+                        Text("发一条消息开始聊天")
+                            .font(NexType.caption.font)
+                            .foregroundColor(NexColors.textHint)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(NexColors.listBg)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(engine.conversations, id: \.sessionId) { c in
+                                row(c)
+                            }
                         }
                     }
+                    .background(NexColors.listBg)
                 }
-                .background(NexColors.listBg)
+            }
+            .background(NexColors.listBg)
+            .navigationTitle("消息")
+            .navigationDestination(for: ConversationEntity.self) { c in
+                ChatView(conv: c)
             }
         }
-        .background(NexColors.listBg)
         .onAppear {
             engine.reloadConversations()
             engine.wsConnected
@@ -54,12 +60,7 @@ struct ConversationListView: View {
     // MARK: - 行
 
     private func row(_ c: ConversationEntity) -> some View {
-        Button {
-            // M3 接聊天页；M2 仅演示打开即清未读（口径与安卓一致）
-            engine.activeConv = c.sessionId
-            engine.markRead(c.sessionId)
-            engine.activeConv = ""
-        } label: {
+        NavigationLink(value: c) {
             HStack(spacing: 12) {
                 avatar(c)
                 VStack(alignment: .leading, spacing: 3) {

@@ -441,6 +441,22 @@ enum MsgCodec {
         return toJson(o)
     }
 
+    /// jsonContent → WVoip（解析失败给全空对象，jsonContent 仍兜底——对齐安卓 ChatEngine.voipFromJson）
+    static func voipFromJson(_ json: String) -> Messages.WVoip {
+        guard !json.isEmpty,
+              let d = json.data(using: .utf8),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
+            return Messages.WVoip()
+        }
+        var v = Messages.WVoip()
+        v.callType = o["callType"] as? String ?? ""
+        v.callStatus = o["callStatus"] as? String ?? ""
+        v.callTime = o["callTime"] as? String ?? ""
+        v.callDuration = o["callDuration"] as? String ?? ""
+        v.callResult = o["callResult"] as? String ?? ""
+        return v
+    }
+
     /// 系统消息摘要（SysMsgContent JSON → 文案；M2 先覆盖群通知基础态，与安卓对齐后补全）
     static func systemSummary(_ json: String) -> String {
         guard let d = json.data(using: .utf8),
