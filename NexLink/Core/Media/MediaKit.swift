@@ -39,7 +39,7 @@ enum MediaKit {
             }
         } else {
             let t = CMTime(seconds: seconds, preferredTimescale: 600)
-            return try withCheckedThrowingContinuation { cont in
+            return try await withCheckedThrowingContinuation { cont in
                 gen.generateCGImagesAsynchronously(forTimes: [NSValue(time: t)]) { _, cg, _, _, err in
                     if let cg { cont.resume(returning: cg) }
                     else { cont.resume(throwing: err ?? NSError(domain: "MediaKit", code: -1)) }
