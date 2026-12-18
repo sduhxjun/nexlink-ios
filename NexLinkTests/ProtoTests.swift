@@ -14,8 +14,13 @@ final class ProtoTests: XCTestCase {
             let w = Pb.Writer()
             w.int64(1, v)
             var r = Pb.Reader(w.toBytes())
-            XCTAssertEqual(r.beginField()?.0, 1)
-            XCTAssertEqual(r.readVarint(), v, "varint round-trip: \(v)")
+            if v == 0 {
+                // proto2 默认值语义：0 不落线（安卓 int32/int64 同口径）
+                XCTAssertNil(r.beginField(), "0 should not hit the wire")
+            } else {
+                XCTAssertEqual(r.beginField()?.0, 1)
+                XCTAssertEqual(r.readVarint(), v, "varint round-trip: \(v)")
+            }
         }
     }
 
@@ -51,7 +56,8 @@ final class ProtoTests: XCTestCase {
     }
 
     /// 黄金字节：msgType=0(chat) + chats{chatType:0, topicId:"abc", contentType:0, text:"hi"}
-    /// 0 值字段不落线（proto2 默认值语义）；textContent 走 strAlways 必落。
+    /// 0 值字段不落线（proto2 默认值语义，安卓 int32/int64 同口径）；textContent 走 strAlways 必落。
+    /// 黄金值经 Python 复刻安卓 Kotlin 编码逐字节验算（2026-12-18 修正旧错值：误含 08 00、5a 长度错 1）。
     func testGoldenBytes() {
         var msg = Messages.PProtoMsg(msgType: Messages.MT_CHAT)
         var c = Messages.PChatsMsg()
@@ -59,7 +65,7 @@ final class ProtoTests: XCTestCase {
         c.textContent = Messages.WText(text: "hi")
         msg.chatsMsg = c
         let hex = Messages.encodeProtoMsg(msg).map { String(format: "%02x", $0) }.joined()
-        XCTAssertEqual(hex, "08001a0d0a0b32036162635a050a026869")
+        XCTAssertEqual(hex, "1a0d0a0b32036162635a040a026869")
     }
 
     /// 未知字段跳过（前向兼容：服务端新增字段不炸客户端）
