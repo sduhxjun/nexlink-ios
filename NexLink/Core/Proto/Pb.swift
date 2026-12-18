@@ -51,7 +51,7 @@ enum Pb {
 
         var atEnd: Bool { pos >= data.count }
 
-        private mutating func readVarintRaw() -> Int64 {
+        private func readVarintRaw() -> Int64 {
             var shift: Int64 = 0
             var result: Int64 = 0
             while shift < 64 {
@@ -65,7 +65,7 @@ enum Pb {
         }
 
         /// 返回 (fieldNo, wireType)；流结束返回 nil。调用后按 wire type 读值。
-        mutating func beginField() -> (Int, Int)? {
+        func beginField() -> (Int, Int)? {
             while pos < data.count {
                 let tag = readVarintRaw()
                 return (Int(tag >> 3), Int(tag & 0x7))
@@ -73,11 +73,11 @@ enum Pb {
             return nil
         }
 
-        mutating func readVarint() -> Int64 { readVarintRaw() }
-        mutating func readVarintInt() -> Int { Int(Int32(truncatingIfNeeded: readVarintRaw())) }
-        mutating func readBool() -> Bool { readVarintRaw() != 0 }
+        func readVarint() -> Int64 { readVarintRaw() }
+        func readVarintInt() -> Int { Int(Int32(truncatingIfNeeded: readVarintRaw())) }
+        func readBool() -> Bool { readVarintRaw() != 0 }
 
-        mutating func readLen() -> Data {
+        func readLen() -> Data {
             let len = Int(readVarintRaw())
             var out = Data()
             if len > 0 && pos + len <= data.count {
@@ -89,9 +89,9 @@ enum Pb {
             return out
         }
 
-        mutating func readStr() -> String { String(data: readLen(), encoding: .utf8) ?? "" }
+        func readStr() -> String { String(data: readLen(), encoding: .utf8) ?? "" }
 
-        mutating func skip(_ wire: Int) {
+        func skip(_ wire: Int) {
             switch wire {
             case 0: _ = readVarintRaw()
             case 1: pos += 8

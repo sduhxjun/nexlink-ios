@@ -73,7 +73,7 @@ final class SQLiteStore {
 
     // MARK: - statement 帮助
 
-    private final class Stmt {
+    fileprivate final class Stmt {
         let p: OpaquePointer?
         init(_ db: OpaquePointer?, _ sql: String) { p = prepare(db, sql) }
         deinit { sqlite3_finalize(p) }
@@ -254,7 +254,7 @@ final class SQLiteStore {
         }
     }
 
-    static func convFrom(_ s: Stmt) -> ConversationEntity {
+    fileprivate static func convFrom(_ s: Stmt) -> ConversationEntity {
         var c = ConversationEntity(sessionId: s.str(0))
         c.type = Int(s.int(1)); c.peerId = s.str(2); c.peerName = s.str(3); c.avatar = s.str(4)
         c.lastMsgTime = s.int(5); c.lastMsgSummary = s.str(6); c.unreadCount = Int(s.int(7))
