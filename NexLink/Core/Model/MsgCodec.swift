@@ -40,8 +40,15 @@ struct JsonRow {
     }
 
     func int(_ names: String...) -> Int? {
-        guard let v = int64(names) else { return nil }
+        guard let v = int64Arr(names) else { return nil }
         return Int(v)
+    }
+
+    func int64Arr(_ names: [String]) -> Int64? {
+        guard let v = rawArr(names) else { return nil }
+        if let n = v as? NSNumber { return n.int64Value }
+        if let s = v as? String { return Int64(s) }
+        return nil
     }
 
     /// 布尔标志三形态兼容（Boolean / 0-1 数字 / "true"/"1" 字符串）——MsgCodec.truthy 同口径
@@ -455,6 +462,11 @@ enum MsgCodec {
 
     static func toJson(_ arr: [String]) -> String {
         guard !arr.isEmpty, let d = try? JSONSerialization.data(withJSONObject: arr) else { return "" }
+        return String(data: d, encoding: .utf8) ?? ""
+    }
+
+    static func toJson(_ o: [String: String]) -> String {
+        guard let d = try? JSONSerialization.data(withJSONObject: o) else { return "" }
         return String(data: d, encoding: .utf8) ?? ""
     }
 }

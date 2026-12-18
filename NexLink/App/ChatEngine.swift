@@ -126,14 +126,14 @@ final class ChatEngine: ObservableObject {
         case Messages.N_NEW_MSG:
             // 精准拉取：只同步被更新的会话（2026-12-13 决议：不再全量 syncAll）
             let j = json.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-            guard let j else { syncAll(refreshAvatars: false); return }
+            guard let j else { await syncAll(refreshAvatars: false); return }
             let jr = JsonRow(j)
             let conv = jr.str("conversationId", "sessionId") ?? ""
             if !conv.isEmpty {
                 try? await syncConversation(convId: conv, topicId: jr.str("topicId"))
                 reloadConversations()
             } else {
-                syncAll(refreshAvatars: false)
+                await syncAll(refreshAvatars: false)
             }
         case Messages.N_CHAT_STATUS:
             // 状态即时通知：M2 靠 60s tick 的 statusSync 对账兜底

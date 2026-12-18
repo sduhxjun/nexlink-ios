@@ -178,9 +178,9 @@ enum MsgApi {
                 return nil
             } ?? [])
         }
-        p.userDisturb = ids("userDisturbList")
-        p.groupDisturb = ids("groupDisturbList")
-        p.forumDisturb = ids("forumDisturbList")
+        p.userDisturb = ids(["userDisturbList"])
+        p.groupDisturb = ids(["groupDisturbList"])
+        p.forumDisturb = ids(["forumDisturbList"])
         return p
     }
 
