@@ -650,7 +650,7 @@ final class ChatEngine: ObservableObject {
 
     /// WS 优先，REST 兜底（对齐安卓 deliver）
     private func deliver(_ e: MessageEntity) {
-        let content = buildFrame(e)
+        let content = ChatEngine.buildFrame(e)
         if let ws, ws.isConnected {
             if ws.send(content) { return }   // 等 ACK（watchdog 30s 兜底置失败）
         }
