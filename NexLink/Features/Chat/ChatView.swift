@@ -76,6 +76,19 @@ struct ChatView: View {
         .navigationTitle(conv.peerName.isEmpty ? conv.sessionId : conv.peerName)
         .navigationBarTitleDisplayMode(.inline)
         .background(NexColors.card)
+        .toolbar {
+            if conv.type == ConvType.P2P {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        CallManager.shared.startCall(peer: conv.peerId, name: conv.peerName)
+                    } label: {
+                        Image(systemName: "phone")
+                            .font(.system(size: 17))
+                            .foregroundColor(NexColors.brand)
+                    }
+                }
+            }
+        }
         .onAppear(perform: setup)
         .onDisappear(perform: teardown)
         // M4：附件面板 / 文件选择 / 大图预览 / 视频播放 / 文件分享 / 上传失败提示

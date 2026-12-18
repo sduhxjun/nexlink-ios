@@ -21,6 +21,9 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
+      - name: Install pods (Agora RTC)
+        run: pod install --repo-update
+
       - name: Show Xcode version
         run: xcodebuild -version && xcrun simctl list runtimes | head -20
 
@@ -28,7 +31,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild test \
-            -project NexLink.xcodeproj \
+            -workspace NexLink.xcworkspace \
             -scheme NexLink \
             -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
             | xcpretty || exit 1
@@ -36,7 +39,7 @@ jobs:
       - name: Boot simulator + smoke screenshot
         run: |
           xcrun simctl boot "iPhone 16" || true
-          xcodebuild -project NexLink.xcodeproj -scheme NexLink \
+          xcodebuild -workspace NexLink.xcworkspace -scheme NexLink \
             -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' build
           APP=$(find ~/Library/Developer/Xcode/DerivedData -name "NexLink.app" -path "*Debug-iphonesimulator*" | head -1)
           xcrun simctl install "iPhone 16" "$APP"

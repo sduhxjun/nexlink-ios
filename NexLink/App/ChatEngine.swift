@@ -34,6 +34,58 @@ final class ChatEngine: ObservableObject {
         self.store = store
     }
 
+    // MARK: - 通话（M5）
+
+    /// 上行通话信令：notify {N_VOIP}，im-connect 查在线注册表直推对端在线设备，不落库。
+    /// payload 为已组好的 JSON 字符串（CallManager.makeSignal）。
+    func sendRtcSignal(peerId: String, payload: String) {
+        guard !peerId.isEmpty, let ws, ws.isConnected else { return }   // 无长连接信令无处可发
+        var msg = Messages.PProtoMsg()
+        msg.msgType = Messages.MT_NOTIFY
+        msg.header = Messages.PHeader(
+            messageId: UUID().uuidString.replacingOccurrences(of: "-", with: ""),
+            sender: Messages.PSender(type: Messages.U_NORMAL, senderId: ownerId,
+                                     senderName: HttpClient.shared.credentialProvider()?.userName ?? ""),
+            receiver: Messages.PReceiver(type: Messages.U_NORMAL, receiverId: peerId, receiverName: peerId))
+        msg.notifyMsg = Messages.PNotifyMsg(msgType: Messages.N_VOIP, jsonParam: payload)
+        ws.send(msg)
+    }
+
+    /// 通话结束记录（军拍板 2026-11-11，与安卓 sendVoipRecord 同口径）：
+    /// 无论成败，**发起端**向被叫发一条 T_VOIP 聊天消息入历史双方可见；被叫不发（防双份）。
+    func sendVoipRecord(peerId: String, peerName: String, callType: String,
+                        startTime: Int64, connectedTime: Int64, reason: String,
+                        selfName: String = "") async {
+        guard !peerId.isEmpty else { return }
+        let result = CallManager.voipResult(reason: reason, connectedAt: connectedTime)
+        let durationSec = connectedTime > 0 ? (now() - connectedTime) / 1000 : 0
+        var v = Messages.WVoip()
+        v.callType = callType == "video" ? "video" : "audio"
+        v.callStatus = "ended"
+        v.callTime = String(startTime)
+        v.callDuration = String(durationSec)
+        v.callResult = result
+        let conv = ensureP2pConv(peerId: peerId, peerName: peerName)
+        var e = baseOutgoing(conv)
+        e.senderName = selfName.isEmpty ? e.senderName : selfName
+        e.contentType = Messages.T_VOIP
+        e.jsonContent = MsgCodec.voipJson(v)
+        sendLocal(e)
+    }
+
+    /// 取或建 P2P 会话行（通话记录入历史前必须先有会话，否则消息落库但列表不显示——安卓同款）
+    private func ensureP2pConv(peerId: String, peerName: String) -> ConversationEntity {
+        let convId = MsgCodec.p2pConversationId(ownerId, peerId)
+        if let c = store.conversationById(convId) { return c }
+        var c = ConversationEntity(sessionId: convId)
+        c.peerId = peerId
+        c.peerName = peerName.isEmpty ? peerId : peerName
+        c.updatedAt = now()
+        store.upsertConversation(c)
+        reloadConversations()
+        return c
+    }
+
     // MARK: - 游标（对齐安卓 AppConfig.syncSeq / syncStatusTime，按账号隔离）
 
     private var syncSeq: String {
@@ -163,6 +215,16 @@ final class ChatEngine: ObservableObject {
         case Messages.N_CHAT_STATUS:
             // 状态即时通知：M2 靠 60s tick 的 statusSync 对账兜底
             break
+        case Messages.N_VOIP:
+            // 通话实时信令 invite/accept/reject/cancel/hangup/busy（+typing 指示器 M5 不做 UI）。
+            // ⚠️ 2026-12-12 安卓踩过的坑：这里漏分发 → PC 打过来毫无反应。
+            let sig = CallManager.Signal.parse(json)
+            if !sig.action.isEmpty && sig.action != "typing" {
+                await CallManager.shared.onSignal(
+                    action: sig.action, callId: sig.callId, from: sig.from,
+                    fromName: sig.fromName, channel: sig.channel,
+                    callType: sig.callType, ts: sig.ts)
+            }
         case Messages.N_FORCE_QUIT:
             AuthService.shared.logout()
             wsConnected.send(false)

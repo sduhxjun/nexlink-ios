@@ -1,5 +1,13 @@
 import Foundation
 
+/// 声网进频道凭据（/rtc/token；测试模式 token 为空，客户端免 token 进频道——安卓 RtcCredential 同款）
+struct RtcCredential {
+    var appId = ""
+    var token = ""
+    var uid = ""
+    var testMode = false
+}
+
 /// 消息同步接口（M2，对齐安卓 `net/HttpApi.kt` 消息段）。
 /// 注意基址：消息类在 /im-server，资料/偏好/好友类在 /im-subscriber。
 enum MsgApi {
@@ -164,6 +172,27 @@ enum MsgApi {
             "userId": userId, "sid": sid,
         ], base: serverBase)
         _ = try bodyRow(d)
+    }
+
+    // MARK: - RTC（M5：/im-subscriber/rtc/token，对齐安卓 HttpApi.rtcToken；测试模式 token 为空）
+
+    static func rtcToken(_ channelName: String) async throws -> RtcCredential {
+        let d = try await HttpClient.shared.postBody(
+            "/rtc/token", body: MsgCodec.toJson(["channelName": channelName]), base: subBase)
+        return try parseRtcCredential(d)
+    }
+
+    /// 信封 body 解析（独立函数：L0 测试直喂样本不打网络）
+    static func parseRtcCredential(_ data: Data) throws -> RtcCredential {
+        let row = try bodyRow(data)
+        var c = RtcCredential()
+        c.appId = row.str("appId") ?? ""
+        c.token = row.str("token") ?? ""
+        c.uid = row.str("uid") ?? ""
+        // testMode 可能是 boolean true 或字符串 "true"（安卓 gson 反序列化两种都吃）
+        let tm = row.int("testMode") ?? 0
+        c.testMode = tm != 0 || (row.str("testMode") ?? "") == "true"
+        return c
     }
 
     // MARK: - 文件上传（M4，对齐安卓 HttpApi.upload：multipart /file/upload → body.url）

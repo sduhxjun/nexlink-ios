@@ -7,6 +7,7 @@ import SwiftUI
 @main
 struct NexLinkApp: App {
     @StateObject private var session = Session()
+    @StateObject private var callManager = CallManager.shared
 
     var body: some Scene {
         WindowGroup {
@@ -41,6 +42,14 @@ struct NexLinkApp: App {
             // 启动恢复在首帧后台执行，不阻塞窗口渲染（.task 挂外层 Group，
             // phase 切换分支不会重复触发；restore() 自身幂等）
             .task { await session.restore() }
+            // M5：全屏通话页（来电/去电均覆盖主界面；phase 回 idle 自动收起）
+            .fullScreenCover(
+                isPresented: Binding(
+                    get: { callManager.ui.phase != .idle },
+                    set: { if !$0 && callManager.ui.phase != .idle { callManager.forceReset() } }
+                )) {
+                CallView()
+            }
         }
     }
 }
