@@ -212,12 +212,12 @@ final class AiTests: XCTestCase {
         store.deleteAiSession(sid)
     }
 
-    func testAiStoreDeleteLocalAlways() {
+    func testAiStoreDeleteLocalAlways() async {
         // 安卓语义：无论服务端删没删成功，本地都清（ok 只用于提示）
         let sid = "ai-del-\(UUID().uuidString)"
         AiStore.saveTurn(sid, title: "待删", model: "", msgs: [.init(role: "user", text: "待删")])
         XCTAssertTrue(AiStore.hasLocal(sid))
-        _ = AiStore.deleteSession(sid)   // 测试环境无登录态，服务端必然失败，本地仍须清掉
+        await AiStore.deleteSession(sid)   // 测试环境无登录态，服务端必然失败，本地仍须清掉
         XCTAssertFalse(AiStore.hasLocal(sid))
         XCTAssertNil(store.aiSession(sid))
     }
