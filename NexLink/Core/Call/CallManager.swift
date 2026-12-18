@@ -190,7 +190,7 @@ final class CallManager: ObservableObject {
         var callType = ""
         var ts: Int64 = 0
 
-        static func parse(_ json: String) -> Signal {
+        nonisolated static func parse(_ json: String) -> Signal {
             guard let d = json.data(using: .utf8),
                   let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
                 return Signal()
@@ -380,15 +380,15 @@ final class CallManager: ObservableObject {
 
     // MARK: - 纯函数（CallTests 直测）
 
-    static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+    nonisolated static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
     /// 陈旧信令：ts>0 且距 now 超 60s（断线重连补推的历史信令不响铃）
-    static func isStale(_ ts: Int64, now: Int64) -> Bool {
+    nonisolated static func isStale(_ ts: Int64, now: Int64) -> Bool {
         ts > 0 && now - ts > staleSignalMs
     }
 
     /// 通话结果映射（对齐安卓 ChatEngine.sendVoipRecord 的 result 分派）
-    static func voipResult(reason: String, connectedAt: Int64) -> String {
+    nonisolated static func voipResult(reason: String, connectedAt: Int64) -> String {
         if connectedAt > 0 && (reason == "hangup" || reason == "remoteLost") { return "completed" }
         switch reason {
         case "hangup": return "canceled"       // 主叫在接通前挂断
@@ -401,7 +401,7 @@ final class CallManager: ObservableObject {
     }
 
     /// 上行信令 JSON（ts 必须是 JSON number：安卓 J_().l 直取 asLong）
-    static func makeSignal(_ action: String, callId: String, channel: String,
+    nonisolated static func makeSignal(_ action: String, callId: String, channel: String,
                            callType: String, from: String, fromName: String,
                            ts: Int64) -> String {
         let o: [String: Any] = [

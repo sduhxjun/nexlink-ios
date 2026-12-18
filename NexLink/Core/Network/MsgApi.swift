@@ -178,7 +178,7 @@ enum MsgApi {
 
     static func rtcToken(_ channelName: String) async throws -> RtcCredential {
         let d = try await HttpClient.shared.postBody(
-            "/rtc/token", body: MsgCodec.toJson(["channelName": channelName]), base: subBase)
+            "/rtc/token", body: ["channelName": channelName], base: subBase)
         return try parseRtcCredential(d)
     }
 

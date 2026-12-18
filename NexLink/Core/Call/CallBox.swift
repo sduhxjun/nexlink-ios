@@ -41,18 +41,19 @@ final class AgoraCallBox: NSObject, CallEngineBox, AgoraRtcEngineDelegate {
 
     func join(channel: String, account: String, token: String) {
         guard let e = engine else { return }
-        let opts = AgoraChannelMediaOptions()
+        let opts = AgoraRtcChannelMediaOptions()
         opts.channelProfile = .communication
         opts.clientRoleType = .broadcaster
         opts.autoSubscribeAudio = NSNumber(value: true)
         opts.publishMicrophoneTrack = NSNumber(value: true)
         opts.autoSubscribeVideo = NSNumber(value: false)
         opts.publishCameraTrack = NSNumber(value: false)
+        // 4.x [4/4] 变体：byUserAccount + byToken + mediaOptions（无 delegate 参数，
+        // 回调统一走 sharedEngine 注册的 delegate）
         _ = e.joinChannel(byUserAccount: account,
-                          token: token.isEmpty ? nil : token,
+                          byToken: token.isEmpty ? nil : token,
                           channelId: channel,
                           mediaOptions: opts,
-                          delegate: nil,
                           joinSuccess: nil)
     }
 
