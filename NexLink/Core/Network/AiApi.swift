@@ -28,11 +28,11 @@ enum AiApi {
         return body.map { row in
             let r = JsonRow(row)
             return LlmOption(
-                id: r?.str("id", "llmConfigId", "_id") ?? "",
-                name: r?.str("name") ?? "",
-                vendor: r?.str("vendor") ?? "",
-                models: (r?.rawArr(["models"]) as? [Any])?.compactMap { $0 as? String } ?? [],
-                defaultModel: r?.str("defaultModel") ?? ""
+                id: r.str("id", "llmConfigId", "_id") ?? "",
+                name: r.str("name") ?? "",
+                vendor: r.str("vendor") ?? "",
+                models: (r.rawArr(["models"]) as? [Any])?.compactMap { $0 as? String } ?? [],
+                defaultModel: r.str("defaultModel") ?? ""
             )
         }.filter { !$0.id.isEmpty }
     }
@@ -60,11 +60,11 @@ enum AiApi {
         }
         return body.compactMap { row in
             let r = JsonRow(row)
-            guard let sid = r?.str("sessionId"), !sid.isEmpty else { return nil }
-            let create = r?.int64("createTime") ?? 0
-            var update = r?.int64("updateTime") ?? 0
+            guard let sid = r.str("sessionId"), !sid.isEmpty else { return nil }
+            let create = r.int64("createTime") ?? 0
+            var update = r.int64("updateTime") ?? 0
             if update <= 0 { update = create }   // 安卓同口径：updateTime 缺省回落 createTime
-            return SessionBrief(sessionId: sid, title: r?.str("title") ?? "",
+            return SessionBrief(sessionId: sid, title: r.str("title") ?? "",
                                 createTime: create, updateTime: update)
         }
     }
@@ -80,8 +80,8 @@ enum AiApi {
         }
         return arr.compactMap { row in
             let r = JsonRow(row)
-            guard let role = r?.str("role"), !role.isEmpty else { return nil }
-            let text = r?.str("content", "text") ?? ""
+            guard let role = r.str("role"), !role.isEmpty else { return nil }
+            let text = r.str("content", "text") ?? ""
             // 安卓同口径：正文空且非 user 的行丢弃（服务端可能落了空的 assistant 占位）
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && role != "user" { return nil }
             return AiMsg(role: role, text: text)
@@ -182,6 +182,8 @@ enum AiApi {
         let code: String
         let message: String?
         let body: Any?
+
+        var isOK: Bool { code == "00000" }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)

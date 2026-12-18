@@ -105,7 +105,8 @@ enum AiStore {
         guard let remote = try? await AiApi.sessionMessages(sessionId), !remote.isEmpty else {
             return []
         }
-        replaceLocalMessages(sessionId, remote)
+        let local = remote.map { AiMsg(role: $0.role, text: $0.text) }   // AiApi.AiMsg → AiStore.AiMsg
+        replaceLocalMessages(sessionId, local)
         return localMessages(sessionId)
     }
 
