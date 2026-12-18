@@ -71,9 +71,9 @@ struct ChatView: View {
         reload()
         engine.uiEvents
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] convId in
-                guard let self, convId == self.conv.sessionId else { return }
-                self.reload()
+            .sink { convId in
+                guard convId == conv.sessionId else { return }
+                reload()
             }
             .store(in: &cancellables)
     }
