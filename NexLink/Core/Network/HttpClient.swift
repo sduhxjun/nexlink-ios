@@ -70,6 +70,42 @@ final class HttpClient {
         return data
     }
 
+    /// POST multipart/form-data（M4 文件上传：/file/upload，Spring @RequestParam MultipartFile）。
+    /// 401 → 续期 → 重放一次（对齐 postBody 语义）。返回原始 body（信封由调用方解析）。
+    func postMultipart(_ path: String,
+                       contentType: String,
+                       body: Data,
+                       base: String = Config.serverBase.absoluteString) async throws -> Data {
+        func build() throws -> URLRequest {
+            guard let url = URL(string: base + path) else {
+                throw ApiError.badResponse("bad url: \(path)")
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue(contentType, forHTTPHeaderField: "Content-Type")
+            req.httpBody = body
+            return req
+        }
+        var req = try build()
+        applyAuth(&req)
+
+        let (data, resp) = try await rawSend(req)
+        if resp.statusCode == 401 {
+            _ = try await refreshCredential()
+            var replay = try build()
+            applyAuth(&replay)
+            let (data2, resp2) = try await rawSend(replay)
+            guard (200..<300).contains(resp2.statusCode) else {
+                throw ApiError.biz(code: String(resp2.statusCode), message: "上传失败")
+            }
+            return data2
+        }
+        guard (200..<300).contains(resp.statusCode) else {
+            throw ApiError.biz(code: String(resp.statusCode), message: "上传失败")
+        }
+        return data
+    }
+
     /// GET 并返回原始 body 数据
     func getBody(_ path: String,
                  base: String = Config.subscriberBase.absoluteString) async throws -> Data {

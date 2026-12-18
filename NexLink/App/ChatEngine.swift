@@ -16,6 +16,8 @@ final class ChatEngine: ObservableObject {
     static let shared = ChatEngine()
 
     @Published private(set) var conversations: [ConversationEntity] = []
+    /// 媒体上传/发送失败上浮（聊天页 alert 展示，Android Toast 对应物）
+    @Published var mediaError: String? = nil
     /// 当前打开的聊天页会话 id（打开时不计未读，对齐安卓 activeConv）
     var activeConv: String = ""
 
@@ -600,6 +602,111 @@ final class ChatEngine: ObservableObject {
         sendLocal(e)
     }
 
+    // MARK: - 媒体发送（M4，对齐安卓 ChatEngine.sendImage/sendVoice/sendVideo/sendFile）
+
+    /// 图片：thumbUrl = 原图 URL（安卓 sendImage 同语义，列表直用原图）
+    func sendImage(_ conv: ConversationEntity, url: String, name: String, size: String, topicId: String = "") {
+        var e = baseOutgoing(conv, topicId)
+        e.contentType = Messages.T_IMAGE
+        e.mediaUrl = url; e.mediaName = name; e.mediaSize = size
+        e.thumbUrl = url
+        sendLocal(e)
+    }
+
+    func sendVoice(_ conv: ConversationEntity, url: String, durationSec: String, size: String, topicId: String = "") {
+        var e = baseOutgoing(conv, topicId)
+        e.contentType = Messages.T_VOICE
+        e.mediaUrl = url; e.duration = durationSec; e.mediaSize = size
+        sendLocal(e)
+    }
+
+    /// 视频：thumb = PC 大遮罩（480px 级），miniThumb = 移动端小遮罩（160px 级，jsonParam 承载）
+    func sendVideo(_ conv: ConversationEntity, url: String, thumb: String, name: String, size: String,
+                   miniThumb: String = "", topicId: String = "") {
+        var e = baseOutgoing(conv, topicId)
+        e.contentType = Messages.T_VIDEO
+        e.mediaUrl = url; e.thumbUrl = thumb; e.miniThumbUrl = miniThumb
+        e.mediaName = name; e.mediaSize = size
+        sendLocal(e)
+    }
+
+    func sendFile(_ conv: ConversationEntity, url: String, name: String, size: String, topicId: String = "") {
+        var e = baseOutgoing(conv, topicId)
+        e.contentType = Messages.T_FILE
+        e.mediaUrl = url; e.mediaName = name; e.mediaSize = size
+        sendLocal(e)
+    }
+
+    // MARK: - 上传编排（上传成功即发送；失败置 mediaError 上浮，不阻塞 UI 线程——军规矩）
+
+    /// 文件入口选到视频自动改发视频消息（对齐安卓 isVideoFile 分型）
+    static func isVideoFile(_ name: String) -> Bool {
+        let ext = (name as NSString).pathExtension.lowercased()
+        return ["mp4", "mov", "webm", "mkv", "3gp", "avi"].contains(ext)
+    }
+
+    func uploadAndSendImage(_ conv: ConversationEntity, data: Data, name: String, topicId: String = "") {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let url = try await MsgApi.upload(data, name: name, mime: "image/jpeg")
+                self.sendImage(conv, url: url, name: name, size: "\(data.count)", topicId: topicId)
+            } catch {
+                self.mediaError = "图片发送失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    func uploadAndSendVideo(_ conv: ConversationEntity, data: Data, name: String,
+                            thumbs: (big: Data, mini: Data)?, topicId: String = "") {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let url = try await MsgApi.upload(data, name: name, mime: "video/mp4")
+                // 遮罩上传失败不阻塞发送（接收端气泡退化占位，对齐安卓）
+                var big = ""; var mini = ""
+                if let thumbs {
+                    big = (try? await MsgApi.upload(thumbs.big, name: "vthumb.jpg", mime: "image/jpeg")) ?? ""
+                    mini = (try? await MsgApi.upload(thumbs.mini, name: "vthumb_s.jpg", mime: "image/jpeg")) ?? ""
+                }
+                self.sendVideo(conv, url: url, thumb: big, name: name,
+                               size: "\(data.count)", miniThumb: mini, topicId: topicId)
+            } catch {
+                self.mediaError = "视频发送失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    func uploadAndSendFile(_ conv: ConversationEntity, data: Data, name: String, topicId: String = "") {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                if Self.isVideoFile(name) {
+                    let thumbs = await MediaKit.videoThumbnails(data)
+                    self.uploadAndSendVideo(conv, data: data, name: name, thumbs: thumbs, topicId: topicId)
+                    return
+                }
+                let url = try await MsgApi.upload(data, name: name, mime: "application/octet-stream")
+                self.sendFile(conv, url: url, name: name, size: "\(data.count)", topicId: topicId)
+            } catch {
+                self.mediaError = "文件发送失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    func uploadAndSendVoice(_ conv: ConversationEntity, data: Data, durationSec: String, topicId: String = "") {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let url = try await MsgApi.upload(data, name: "voice.aac", mime: "audio/aac")
+                self.sendVoice(conv, url: url, durationSec: durationSec,
+                               size: "\(data.count)", topicId: topicId)
+            } catch {
+                self.mediaError = "语音发送失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
     /// 出站消息基底（对齐安卓 baseOutgoing）：contextId=UUID 无连字符、社区 topicId=会话 id
     private func baseOutgoing(_ conv: ConversationEntity, _ topicIdOverride: String = "") -> MessageEntity {
         var e = MessageEntity()
@@ -667,7 +774,7 @@ final class ChatEngine: ObservableObject {
 
     /// 出站帧组装（对齐安卓 buildFrame：PChatsMsg 全内容编码 + PHeader）。
     /// static 纯函数：只读 e 字段，L0 黄金字节测试直接调用。
-    static func buildFrame(_ e: MessageEntity) -> Messages.PProtoMsg {
+    static func buildFrame(_ e: MessageEntity, messageId: String? = nil) -> Messages.PProtoMsg {
         let atUsers: [String] = {
             guard let d = e.atUsers.data(using: .utf8),
                   let arr = try? JSONSerialization.jsonObject(with: d) as? [String] else { return [] }
@@ -708,8 +815,9 @@ final class ChatEngine: ObservableObject {
         }
         var msg = Messages.PProtoMsg()
         msg.msgType = Messages.MT_CHAT
+        // messageId 出站唯一（安卓同语义）；测试注入固定值锁帧
         msg.header = Messages.PHeader(
-            messageId: UUID().uuidString.replacingOccurrences(of: "-", with: ""),
+            messageId: messageId ?? UUID().uuidString.replacingOccurrences(of: "-", with: ""),
             sender: Messages.PSender(type: Messages.U_NORMAL, senderId: e.senderId, senderName: e.senderName),
             receiver: Messages.PReceiver(type: e.receiverType, receiverId: e.receiverId, receiverName: e.receiverId),
             contextId: e.contextId,

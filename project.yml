@@ -27,6 +27,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait"
         INFOPLIST_KEY_CFBundleDisplayName: NexLink
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "用于发送语音消息"
         GENERATE_INFOPLIST_FILE: "YES"
   NexLinkTests:
     type: bundle.unit-test

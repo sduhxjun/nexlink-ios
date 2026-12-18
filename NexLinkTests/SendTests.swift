@@ -16,7 +16,9 @@ final class SendTests: XCTestCase {
         var e = MessageEntity()
         e.sid = ""
         e.contextId = contextId
+        // conversationId 每次加随机后缀：SQLiteStore.shared 跨测试共享，防同会话串数据
         e.conversationId = MsgCodec.p2pConversationId("13900000001", "13900000002")
+            + "-t\(UUID().uuidString.prefix(8))"
         e.chatType = Messages.CHAT_P2P
         e.senderId = "13900000001"
         e.senderName = senderName
@@ -36,10 +38,10 @@ final class SendTests: XCTestCase {
     func testGoldenSendFrame() {
         var e = outgoingText()
         e.citeMessageId = ""; e.citeContent = ""; e.topicId = ""
-        let frame = ChatEngine.buildFrame(e)
+        let frame = ChatEngine.buildFrame(e, messageId: "mid-1")
         XCTAssertEqual(frame.msgType, Messages.MT_CHAT)
         let hex = Messages.encodeProtoMsg(frame).map { String(format: "%02x", $0) }.joined()
-        // header{mid-1, sender(1,13900000001,测试甲), receiver(1,...002), ctx, sendTime} + chats{text 你好}
+        // header{mid-1(注入), sender(1,13900000001,测试甲), receiver(1,...002), ctx, sendTime} + chats{text 你好}
         XCTAssertEqual(hex,
             "12560a056d69642d31121a0801120b31333930303030303030311a09e6b58be8af95e794b2"
           + "1a1c0801120b31333930303030303030321a0b3133393030303030303032220c61626331323364656634353638"

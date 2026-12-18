@@ -1,5 +1,8 @@
 import SwiftUI
 import Combine
+import PhotosUI
+import AVKit
+import UniformTypeIdentifiers
 
 /// 聊天页（M3，对齐安卓 ui/chat/ChatScreen.kt 核心行为）：
 /// 时间分隔（>5min 显示）、连续消息 compact（同 sender 且不显示时间）、
@@ -13,6 +16,20 @@ struct ChatView: View {
     @State private var loadingOlder = false
     @State private var cancellables = Set<AnyCancellable>()
     @State private var lastTopMid: Int64 = 0
+    // M4：媒体（附件面板 / 选图 / 选视频 / 选文件 / 语音）
+    @State private var attachOpen = false
+    @State private var fileOpen = false
+    @State private var photoItem: PhotosPickerItem? = nil
+    @State private var videoItem: PhotosPickerItem? = nil
+    @State private var voiceMode = false
+    @State private var recording = false
+    @State private var recordingSecs = 0
+    @State private var recorder = VoiceRecorder()
+    @State private var recordTask: Task<Void, Never>? = nil
+    @State private var previewImage: String? = nil
+    @State private var previewVideo: String? = nil
+    @State private var shareFile: URL? = nil
+    @State private var voiceTick = false
 
     private let pageSize = 20
 
@@ -61,6 +78,58 @@ struct ChatView: View {
         .background(NexColors.card)
         .onAppear(perform: setup)
         .onDisappear(perform: teardown)
+        // M4：附件面板 / 文件选择 / 大图预览 / 视频播放 / 文件分享 / 上传失败提示
+        .sheet(isPresented: $attachOpen) { attachSheet }
+        .fileImporter(isPresented: $fileOpen, allowedContentTypes: [.item],
+                      allowsMultipleSelection: false, onCompletion: handleFilePicked)
+        .fullScreenCover(isPresented: Binding(get: { previewImage != nil },
+                                              set: { if !$0 { previewImage = nil } })) {
+            ImagePreview(url: previewImage ?? "")
+        }
+        .fullScreenCover(isPresented: Binding(get: { previewVideo != nil },
+                                              set: { if !$0 { previewVideo = nil } })) {
+            if let v = previewVideo, let u = URL(string: v) {
+                VideoPlayer(player: AVPlayer(url: u))
+                    .ignoresSafeArea()
+                    .background(Color.black)
+            }
+        }
+        .sheet(isPresented: Binding(get: { shareFile != nil },
+                                    set: { if !$0 { shareFile = nil } })) {
+            if let f = shareFile { ShareSheet(items: [f]) }
+        }
+        .alert("发送失败", isPresented: Binding(get: { engine.mediaError != nil },
+                                              set: { if !$0 { engine.mediaError = nil } })) {
+            Button("好的", role: .cancel) {}
+        } message: { Text(engine.mediaError ?? "") }
+        .onChange(of: photoItem) { newItem in
+            guard let item = newItem else { return }
+            photoItem = nil
+            attachOpen = false
+            item.loadTransferable(type: Data.self) { result in
+                if case .success(let data) = result, let data, !data.isEmpty {
+                    let name = "img_\(Int(Date().timeIntervalSince1970)).jpg"
+                    engine.uploadAndSendImage(conv, data: data, name: name)
+                }
+            }
+        }
+        .onChange(of: videoItem) { newItem in
+            guard let item = newItem else { return }
+            videoItem = nil
+            attachOpen = false
+            item.loadTransferable(type: Data.self) { result in
+                if case .success(let data) = result, let data, !data.isEmpty {
+                    let name = "video_\(Int(Date().timeIntervalSince1970)).mp4"
+                    Task {
+                        let thumbs = await MediaKit.videoThumbnails(data)
+                        engine.uploadAndSendVideo(conv, data: data, name: name, thumbs: thumbs)
+                    }
+                }
+            }
+        }
+        .onChange(of: voiceTick) { _ in
+            if recording { recordingSecs += 1 }
+        }
     }
 
     // MARK: - 数据流
@@ -69,6 +138,10 @@ struct ChatView: View {
         engine.activeConv = conv.sessionId
         engine.markRead(conv.sessionId)
         reload()
+        // 语音播放状态变化刷新气泡（MediaKit 单实例回调；@State 外部存储可跨闭包写）
+        MediaKit.voicePlayer.onStateChange = {
+            voiceTick.toggle()
+        }
         engine.uiEvents
             .receive(on: DispatchQueue.main)
             .sink { convId in
@@ -80,6 +153,7 @@ struct ChatView: View {
 
     private func teardown() {
         if engine.activeConv == conv.sessionId { engine.activeConv = "" }
+        stopRecordingIfAny()
         cancellables.removeAll()
     }
 
@@ -96,6 +170,12 @@ struct ChatView: View {
     }
 
     private var bottomKey: Int64 { messages.last?.mid ?? 0 }
+
+    /// 语音播放中的消息 URL；读 voiceTick 使 body 注册依赖（播放状态变化触发重绘）
+    private var voicePlayingMid: String {
+        _ = voiceTick
+        return MediaKit.voicePlayer.playingUrl
+    }
 
     private func loadOlder() {
         guard !loadingOlder, let top = messages.first else { return }
@@ -171,7 +251,13 @@ struct ChatView: View {
         case Messages.T_TEXT, Messages.T_JSON:
             TextBubble(text: m.text, mine: mine)
         case Messages.T_FILE:
-            FileBubble(m: m, mine: mine)
+            FileBubble(m: m, mine: mine) {
+                if let u = URL(string: m.mediaUrl) {
+                    Task {
+                        shareFile = try? await MediaKit.cachedRemote(u)
+                    }
+                }
+            }
         case Messages.T_FACE:
             FaceBubble(m: m)
         case Messages.T_GEO:
@@ -182,8 +268,14 @@ struct ChatView: View {
             VoipBubble(m: m)
         case Messages.T_SYSTEM:
             SystemBubble(text: MsgCodec.systemSummary(m.jsonContent))
-        case Messages.T_IMAGE, Messages.T_VOICE, Messages.T_VIDEO:
-            MediaPlaceholder(m: m, mine: mine)
+        case Messages.T_IMAGE:
+            ImageBubble(m: m) { previewImage = m.mediaUrl.isEmpty ? m.thumbUrl : m.mediaUrl }
+        case Messages.T_VOICE:
+            VoiceBubble(m: m, mine: mine, playing: voicePlayingMid == m.mediaUrl) {
+                MediaKit.voicePlayer.toggle(m.mediaUrl)
+            }
+        case Messages.T_VIDEO:
+            VideoBubble(m: m) { previewVideo = m.mediaUrl }
         default:
             if !m.text.isEmpty {
                 TextBubble(text: m.text, mine: mine)
@@ -197,12 +289,54 @@ struct ChatView: View {
 
     private var inputBar: some View {
         HStack(spacing: 10) {
-            TextField("发消息…", text: $draft, axis: .vertical)
-                .font(NexType.bodyReg.font)
-                .lineLimit(1...4)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 18).fill(NexColors.card2))
+            // 语音/键盘切换
+            Button {
+                stopRecordingIfAny()
+                voiceMode.toggle()
+            } label: {
+                Image(systemName: voiceMode ? "keyboard" : "mic")
+                    .font(.system(size: 18))
+                    .foregroundColor(NexColors.textSecondary)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+
+            if voiceMode {
+                // 按住说话简化为点按开始/点按发送（对齐安卓 ChatRecorder 点按切换）
+                Button {
+                    if recording {
+                        sendVoiceIfAny()
+                    } else {
+                        startRecording()
+                    }
+                } label: {
+                    Text(recording ? "停止并发送 (\(recordingSecs)s)" : "点按录音")
+                        .font(NexType.bodyReg.font)
+                        .foregroundColor(recording ? NexColors.danger : NexColors.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(RoundedRectangle(cornerRadius: 18).fill(NexColors.card2))
+                }
+                .buttonStyle(.plain)
+            } else {
+                TextField("发消息…", text: $draft, axis: .vertical)
+                    .font(NexType.bodyReg.font)
+                    .lineLimit(1...4)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 18).fill(NexColors.card2))
+            }
+
+            // 附件
+            Button {
+                attachOpen = true
+            } label: {
+                Image(systemName: "plus.circle")
+                    .font(.system(size: 20))
+                    .foregroundColor(NexColors.textSecondary)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+
             Button {
                 sendDraft()
             } label: {
@@ -221,6 +355,97 @@ struct ChatView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(NexColors.card)
+    }
+
+    // MARK: - 附件面板（M4：图片 / 视频走系统 PhotosPicker，文件走 fileImporter）
+
+    private var attachSheet: some View {
+        VStack(spacing: 6) {
+            PhotosPicker(selection: $photoItem, matching: .images) {
+                attachRow("photo", "图片")
+            }
+            .buttonStyle(.plain)
+            PhotosPicker(selection: $videoItem, matching: .videos) {
+                attachRow("video", "视频")
+            }
+            .buttonStyle(.plain)
+            Button {
+                attachOpen = false
+                fileOpen = true
+            } label: {
+                attachRow("doc", "文件")
+            }
+            .buttonStyle(.plain)
+            Button {
+                attachOpen = false
+            } label: {
+                attachRow("xmark.circle", "取消")
+            }
+            .buttonStyle(.plain)
+            Spacer()
+        }
+        .padding(.top, 24)
+        .padding(.horizontal, 16)
+        .presentationDetents([.height(240)])
+        .background(NexColors.card)
+    }
+
+    private func attachRow(_ icon: String, _ label: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 18))
+                .foregroundColor(NexColors.brand)
+                .frame(width: 28)
+            Text(label)
+                .font(NexType.bodyReg.font)
+                .foregroundColor(NexColors.textPrimary)
+            Spacer()
+        }
+        .frame(minHeight: 48)
+    }
+
+    private func handleFilePicked(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result, let url = urls.first else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            engine.mediaError = "读取文件失败"
+            return
+        }
+        let name = url.lastPathComponent
+        engine.uploadAndSendFile(conv, data: data, name: name)
+    }
+
+    // MARK: - 语音（点按开始 / 点按停止并发送；不足 1s 丢弃）
+
+    private func startRecording() {
+        do {
+            try recorder.start()
+            recording = true
+            recordingSecs = 0
+            recordTask = Task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    voiceTick.toggle()
+                }
+            }
+        } catch {
+            engine.mediaError = "录音失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func sendVoiceIfAny() {
+        recordTask?.cancel(); recordTask = nil
+        recording = false
+        guard let out = recorder.stop() else { return }   // <1s 误触丢弃
+        engine.uploadAndSendVoice(conv, data: out.data, durationSec: out.seconds)
+    }
+
+    private func stopRecordingIfAny() {
+        guard recording else { return }
+        recordTask?.cancel(); recordTask = nil
+        recording = false
+        _ = recorder.stop()
     }
 
     private func sendDraft() {
@@ -273,6 +498,7 @@ struct TextBubble: View {
 struct FileBubble: View {
     let m: MessageEntity
     let mine: Bool
+    let onTap: () -> Void
 
     private var badge: (String, Color) {
         let ext = (m.mediaName as NSString).pathExtension.uppercased()
@@ -308,6 +534,7 @@ struct FileBubble: View {
         .padding(10)
         .frame(maxWidth: 260, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(NexColors.card))
+        .onTapGesture(perform: onTap)
     }
 }
 
@@ -369,23 +596,123 @@ struct SystemBubble: View {
     }
 }
 
-/// 富媒体占位（M3 先渲染摘要文案；M4 接上传/下载后换真图）
-struct MediaPlaceholder: View {
+/// 图片气泡（M4：AsyncImage 直拉 OSS URL，无鉴权——安卓 Coil 同语义；点开大图）
+struct ImageBubble: View {
+    let m: MessageEntity
+    let onTap: () -> Void
+
+    var body: some View {
+        let raw = m.thumbUrl.isEmpty ? m.mediaUrl : m.thumbUrl
+        AsyncImage(url: URL(string: raw)) { phase in
+            switch phase {
+            case .success(let img):
+                img.resizable().scaledToFill()
+            case .failure:
+                placeholder("photo.badge.exclamationmark")
+            default:
+                placeholder("photo")
+            }
+        }
+        .frame(maxWidth: 180, maxHeight: 240)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .onTapGesture(perform: onTap)
+    }
+
+    private func placeholder(_ icon: String) -> some View {
+        RoundedRectangle(cornerRadius: 12)
+            .fill(NexColors.card2)
+            .frame(width: 140, height: 100)
+            .overlay(Image(systemName: icon)
+                .font(.system(size: 28))
+                .foregroundColor(NexColors.textHint))
+    }
+}
+
+/// 视频气泡（双遮罩：移动端优先小图 miniThumbUrl，回退 thumbUrl；点开播放）
+struct VideoBubble: View {
+    let m: MessageEntity
+    let onTap: () -> Void
+
+    var body: some View {
+        let raw = m.miniThumbUrl.isEmpty ? m.thumbUrl : m.miniThumbUrl
+        AsyncImage(url: URL(string: raw)) { phase in
+            if case .success(let img) = phase {
+                img.resizable().scaledToFill()
+            } else {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(NexColors.card2)
+                    .frame(width: 180, height: 110)
+            }
+        }
+        .frame(width: 180, height: 110)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            Image(systemName: "play.circle.fill")
+                .font(.system(size: 36))
+                .foregroundColor(.white.opacity(0.9))
+        )
+        .onTapGesture(perform: onTap)
+    }
+}
+
+/// 语音气泡（点按播放/暂停；时长对齐安卓 fmtDuration）
+struct VoiceBubble: View {
     let m: MessageEntity
     let mine: Bool
+    let playing: Bool
+    let onTap: () -> Void
+
     var body: some View {
-        let label: String
-        switch m.contentType {
-        case Messages.T_IMAGE: label = "[图片]"
-        case Messages.T_VOICE: label = "[语音] " + MsgCodec.fmtDuration(m.duration)
-        default: label = "[视频]"
+        HStack(spacing: 8) {
+            Image(systemName: playing ? "pause.fill" : "play.fill")
+                .font(.system(size: 13))
+                .foregroundColor(mine ? NexColors.bubbleMineText : NexColors.brand)
+            Text(MsgCodec.fmtDuration(m.duration))
+                .font(NexType.bodyReg.font)
+                .foregroundColor(mine ? NexColors.bubbleMineText : NexColors.textPrimary)
         }
-        return Text(label)
-            .font(NexType.bodyReg.font)
-            .foregroundColor(mine ? NexColors.bubbleMineText : NexColors.textSecondary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(RoundedRectangle(cornerRadius: 12)
-                .fill(mine ? NexColors.bubbleMine : NexColors.bubblePeer))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 12)
+            .fill(mine ? NexColors.bubbleMine : NexColors.bubblePeer))
+        .onTapGesture(perform: onTap)
     }
+}
+
+/// 大图预览（对齐安卓：大图用原图 mediaUrl）
+struct ImagePreview: View {
+    let url: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            AsyncImage(url: URL(string: url)) { phase in
+                if case .success(let img) = phase {
+                    img.resizable().scaledToFit()
+                } else {
+                    Text("图片加载失败")
+                        .foregroundColor(.white)
+                }
+            }
+            .ignoresSafeArea()
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 18))
+                    .foregroundColor(.white)
+                    .padding(12)
+            }
+        }
+    }
+}
+
+/// UIActivityViewController 包装（文件转发/另存）
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }

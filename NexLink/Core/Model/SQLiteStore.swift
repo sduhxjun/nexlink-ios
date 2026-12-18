@@ -244,17 +244,19 @@ final class SQLiteStore {
     /// 服务端 ACK：按 contextId 回填 sid/seq 并置已送达（对齐安卓 ackByContextId）
     func ackByContextId(_ convId: String, _ contextId: String, _ sid: String, _ seq: Int64) {
         queue.sync {
+            // 单调升级：新 seq 与**列值**比较（2026-12-19 CI 抓出的真 bug：
+            // 旧写法 WHEN ?>? 三个占位符绑同一个 seq → new>seq 恒假 → 永不升级）
             let s = Stmt(db, """
             UPDATE messages SET sid=?,
-                sequence=CASE WHEN ?>? THEN ? ELSE sequence END,
-                userSeq=CASE WHEN ?>? THEN ? ELSE userSeq END,
+                sequence=CASE WHEN ?>sequence THEN ? ELSE sequence END,
+                userSeq=CASE WHEN ?>userSeq THEN ? ELSE userSeq END,
                 status=?
             WHERE conversationId=? AND contextId=? AND status=?
             """)
             guard s.ok else { return }
-            s.bind(1, sid); s.bind(2, seq); s.bind(3, seq); s.bind(4, seq)
-            s.bind(5, seq); s.bind(6, seq); s.bind(7, seq); s.bind(8, MsgStatus.SENT)
-            s.bind(9, convId); s.bind(10, contextId); s.bind(11, MsgStatus.SENDING)
+            s.bind(1, sid); s.bind(2, seq); s.bind(3, seq)
+            s.bind(4, seq); s.bind(5, seq); s.bind(6, MsgStatus.SENT)
+            s.bind(7, convId); s.bind(8, contextId); s.bind(9, MsgStatus.SENDING)
             s.run()
         }
     }

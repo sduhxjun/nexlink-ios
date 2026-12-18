@@ -166,6 +166,23 @@ enum MsgApi {
         _ = try bodyRow(d)
     }
 
+    // MARK: - 文件上传（M4，对齐安卓 HttpApi.upload：multipart /file/upload → body.url）
+
+    static func upload(_ data: Data, name: String, mime: String) async throws -> String {
+        let boundary = "nexlink.\(UUID().uuidString)"
+        let body = Multipart.body(boundary: boundary, field: "file",
+                                  filename: name, mime: mime, data: data)
+        let d = try await HttpClient.shared.postMultipart(
+            "/file/upload", contentType: Multipart.contentType(boundary), body: body, base: serverBase)
+        return try parseUpload(d)
+    }
+
+    /// 信封 body.url 解析（独立函数：L0 测试直接喂信封样本，不打网络）
+    static func parseUpload(_ data: Data) throws -> String {
+        let row = try bodyRow(data)
+        return row.str("url") ?? ""
+    }
+
     // MARK: - proto 短编码助手（对齐安卓 HttpApi encodeStrs 系列）
 
     private static func encodeStrs(_ pairs: [(Int, String)]) -> Data {
