@@ -139,7 +139,7 @@ enum SocialApi {
             "startTime": 0, "endTime": Int64(Date().timeIntervalSince1970 * 1000),
         ], base: serverBase)
         let j = try MsgApi.bodyRow(d)
-        return parseEventRows(j.rawArr(["userEventMessages"]))
+        return parseEventRows((j.rawArr(["userEventMessages"]) as? [Any]) ?? [])
     }
 
     /// 事件行解析（纯函数，可直测；字段对齐安卓 UserEventMessage 别名）
@@ -281,11 +281,13 @@ enum SocialApi {
         ])
         try checkEnvelope(d)
         let j = try MsgApi.bodyRow(d)
-        let pending = ((j.rawArr(["pendingMembers"]) as? [Any]) ?? []).compactMap {
-            JsonRow($0).str("memberId", "userId")
+        let pending = ((j.rawArr(["pendingMembers"]) as? [Any]) ?? []).compactMap { raw in
+            guard let d = raw as? [String: Any] else { return nil }
+            return JsonRow(d).str("memberId", "userId")
         }
-        let rejected = ((j.rawArr(["rejectedMembers"]) as? [Any]) ?? []).compactMap {
-            JsonRow($0).str("memberId", "userId")
+        let rejected = ((j.rawArr(["rejectedMembers"]) as? [Any]) ?? []).compactMap { raw in
+            guard let d = raw as? [String: Any] else { return nil }
+            return JsonRow(d).str("memberId", "userId")
         }
         return (pending, rejected)
     }
