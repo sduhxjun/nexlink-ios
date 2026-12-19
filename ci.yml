@@ -49,8 +49,31 @@ jobs:
           xcrun simctl io "iPhone 16" screenshot shots/login.png
           # 将来 M1 后可加：xcrun simctl push "iPhone 16" push.json（通知路径模拟）
 
+      # M9 发版链路（2026-12-19）：真机 arm64 Release 构建不打签名（公开仓库严禁
+      # 任何证书/密钥），产物为未签名 ipa —— 装机时用 Sideloadly/AltStore/Xcode 本机签。
+      - name: Build unsigned device ipa
+        run: |
+          set -o pipefail
+          xcodebuild -workspace NexLink.xcworkspace -scheme NexLink \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" build
+          APP=$(find build/Build/Products/Release-iphoneos -name "NexLink.app" | head -1)
+          test -n "$APP" && test -d "$APP"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qr NexLink-iOS.ipa Payload
+          rm -rf Payload
+          ls -lh NexLink-iOS.ipa
+
       - name: Upload screenshots
         uses: actions/upload-artifact@v4
         with:
           name: simulator-shots
           path: shots/
+
+      - name: Upload unsigned ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: NexLink-iOS.ipa
