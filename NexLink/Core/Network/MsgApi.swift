@@ -17,7 +17,8 @@ enum MsgApi {
 
     /// 安卓 postOk/getOk 同语义：解信封，非 00000 抛错，返回 body 的 JsonRow。
     /// （M1 踩坑存档：直接在信封上解析业务字段会全错——安卓返回的是 body）
-    private static func bodyRow(_ data: Data) throws -> JsonRow {
+    /// M8 起放开为 internal：SocialApi 等新 API 层复用同一信封语义。
+    static func bodyRow(_ data: Data) throws -> JsonRow {
         guard let env = JsonRow(data) else { throw ApiError.badResponse("bad json envelope") }
         guard env.str("code") == "00000" else {
             throw ApiError.biz(code: env.str("code") ?? "?????",
@@ -28,7 +29,7 @@ enum MsgApi {
     }
 
     /// body 为数组形态
-    private static func bodyArray(_ data: Data) throws -> [[String: Any]] {
+    static func bodyArray(_ data: Data) throws -> [[String: Any]] {
         guard let env = JsonRow(data) else { throw ApiError.badResponse("bad json envelope") }
         guard env.str("code") == "00000" else {
             throw ApiError.biz(code: env.str("code") ?? "?????",

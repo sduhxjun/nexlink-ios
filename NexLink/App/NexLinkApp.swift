@@ -19,24 +19,19 @@ struct NexLinkApp: App {
                 case .loggedOut:
                     LoginView(session: session)
                         .background(NexColors.loginBg)
-                case .loggedIn(let name):
-                    VStack(spacing: 0) {
-                        // 顶栏（对齐安卓顶栏样式）
-                        HStack {
-                            Text(name)
-                                .font(NexType.title.font)
-                                .foregroundColor(NexColors.textPrimary)
-                            Spacer()
-                            Button("退出登录") { session.signOut() }
-                                .font(NexType.caption.font)
-                                .foregroundColor(NexColors.textSecondary)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(NexColors.card)
-                        // 会话列表（M2）；聊天页/通讯录/我的在 M3+ 逐块填充
+                case .loggedIn:
+                    // M8：主界面改 TabView（对齐安卓 MainActivity：消息/通讯录/社区/我的）
+                    TabView {
                         ConversationListView()
+                            .tabItem { Label("消息", systemImage: "bubble.left") }
+                        ContactsView()
+                            .tabItem { Label("通讯录", systemImage: "person.2") }
+                        CommunityView()
+                            .tabItem { Label("社区", systemImage: "number.square") }
+                        MineView()
+                            .tabItem { Label("我的", systemImage: "person.crop.circle") }
                     }
+                    .environmentObject(session)
                 }
             }
             // 启动恢复在首帧后台执行，不阻塞窗口渲染（.task 挂外层 Group，

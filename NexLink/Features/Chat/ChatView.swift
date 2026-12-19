@@ -88,6 +88,16 @@ struct ChatView: View {
                     }
                 }
             }
+            if conv.type == ConvType.GROUP {
+                // M8：群聊 → 群信息/管理页（群 id = 会话 peerId）
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    NavigationLink(destination: GroupInfoView(groupId: conv.peerId)) {
+                        Image(systemName: "person.3")
+                            .font(.system(size: 15))
+                            .foregroundColor(NexColors.brand)
+                    }
+                }
+            }
         }
         .onAppear(perform: setup)
         .onDisappear(perform: teardown)
@@ -224,6 +234,15 @@ struct ChatView: View {
             HStack(alignment: .top, spacing: 8) {
                 if mine { Spacer(minLength: 64) }
                 bubble(m, mine: mine)
+                    .contextMenu {
+                        // M8 收藏：POST /favorite/add {userId, sid, mid}（安卓 favoriteAdd 同款）
+                        Button {
+                            let sid = m.sid
+                            Task { try? await SocialApi.favoriteAdd(sid: sid) }
+                        } label: {
+                            Label("收藏", systemImage: "star")
+                        }
+                    }
                 if !mine { Spacer(minLength: 64) }
             }
         }

@@ -74,7 +74,8 @@ final class ChatEngine: ObservableObject {
     }
 
     /// 取或建 P2P 会话行（通话记录入历史前必须先有会话，否则消息落库但列表不显示——安卓同款）
-    private func ensureP2pConv(peerId: String, peerName: String) -> ConversationEntity {
+    /// M8：通讯录「发消息」也走这里，放开为 internal。
+    func ensureP2pConv(peerId: String, peerName: String) -> ConversationEntity {
         let convId = MsgCodec.p2pConversationId(ownerId, peerId)
         if let c = store.conversationById(convId) { return c }
         var c = ConversationEntity(sessionId: convId)
