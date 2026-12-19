@@ -62,18 +62,53 @@ enum MediaKit {
 
     // MARK: - 远端下载（语音/文件：下到 Caches 再处理；同一 URL 复用缓存）
 
+    /// 鉴权口径（M7 修复，对齐安卓 App.newImageLoader/AvatarCache）：
+    /// 自家网关 `/im-server/` 的下载地址必须带 `Cookie: _a`（否则 401），
+    /// 其他主机**绝不外泄 token**（安卓 withAuth 同语义）。
+    static func authHeaders(for url: URL) -> [String: String] {
+        guard url.absoluteString.contains("/im-server/"),
+              let cred = HttpClient.shared.credentialProvider(), !cred.token.isEmpty else {
+            return [:]
+        }
+        return ["Cookie": "\(Config.authCookieName)=\(cred.token)"]
+    }
+
+    private static let mediaSession: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 60
+        cfg.timeoutIntervalForResource = 300
+        cfg.httpShouldSetCookies = false
+        return URLSession(configuration: cfg)
+    }()
+
     static func cachedRemote(_ url: URL) async throws -> URL {
         let key = abs(url.absoluteString.hashValue)
         let local = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("media_\(key)_\(url.lastPathComponent)")
         if FileManager.default.fileExists(atPath: local.path) { return local }
-        let (data, resp) = try await URLSession.shared.data(from: url)
+        var req = URLRequest(url: url)
+        for (k, v) in authHeaders(for: url) { req.setValue(v, forHTTPHeaderField: k) }
+        let (data, resp) = try await mediaSession.data(for: req)
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw NSError(domain: "MediaKit", code: -2,
                           userInfo: [NSLocalizedDescriptionKey: "下载失败"])
         }
         try data.write(to: local)
         return local
+    }
+
+    // MARK: - 远端图片（M7：AsyncImage 无法带 header，/im-server/ 401 ——
+    // 走 cachedRemote 带鉴权下载 + NSCache 内存缓存，Image(uiImage:) 渲染）
+
+    private static let imageCache = NSCache<NSString, UIImage>()
+
+    static func remoteImage(_ urlString: String) async -> UIImage? {
+        guard !urlString.isEmpty, let url = URL(string: urlString) else { return nil }
+        if let hit = imageCache.object(forKey: urlString as NSString) { return hit }
+        guard let local = try? await cachedRemote(url),
+              let img = UIImage(contentsOfFile: local.path) else { return nil }
+        imageCache.setObject(img, forKey: urlString as NSString)
+        return img
     }
 
     // MARK: - 语音播放（全局单实例：同一条重击暂停，换条自动切换）

@@ -10,18 +10,18 @@ final class RegressionTests: XCTestCase {
     private let now: Int64 = {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "Asia/Shanghai")!
-        return c.date(from: DateComponents(year: 2026, month: 12, day: 19,
-                                           hour: 18, minute: 30, second: 0))!
-            .timeIntervalSince1970 milliseconds
+        return Int64(c.date(from: DateComponents(year: 2026, month: 12, day: 19,
+                                                 hour: 18, minute: 30, second: 0))!
+            .timeIntervalSince1970 * 1000)
     }()
 
     /// 在 Asia/Shanghai 下构造固定时刻
     private func ts(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) -> Int64 {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "Asia/Shanghai")!
-        return c.date(from: DateComponents(year: year, month: month, day: day,
-                                           hour: hour, minute: minute, second: 0))!
-            .timeIntervalSince1970 milliseconds
+        return Int64(c.date(from: DateComponents(year: year, month: month, day: day,
+                                                 hour: hour, minute: minute, second: 0))!
+            .timeIntervalSince1970 * 1000)
     }
 
     override func setUp() {
@@ -139,9 +139,4 @@ final class RegressionTests: XCTestCase {
         // mcp 基址（M6）
         XCTAssertEqual(Config.mcpBase, "https://sumik.com.cn/im-mcp")
     }
-}
-
-private extension Double {
-    /// 秒（Date.timeIntervalSince1970）→ 毫秒
-    var milliseconds: Int64 { Int64(self * 1000) }
 }

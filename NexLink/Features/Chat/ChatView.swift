@@ -598,26 +598,29 @@ struct SystemBubble: View {
     }
 }
 
-/// 图片气泡（M4：AsyncImage 直拉 OSS URL，无鉴权——安卓 Coil 同语义；点开大图）
+/// 图片气泡（M7：/im-server/ 下载必须带 Cookie _a，AsyncImage 无法加 header →
+/// 走 MediaKit.remoteImage 带鉴权下载缓存；点开大图）
 struct ImageBubble: View {
     let m: MessageEntity
     let onTap: () -> Void
+    @State private var image: UIImage?
 
     var body: some View {
-        let raw = m.thumbUrl.isEmpty ? m.mediaUrl : m.thumbUrl
-        AsyncImage(url: URL(string: raw)) { phase in
-            switch phase {
-            case .success(let img):
-                img.resizable().scaledToFill()
-            case .failure:
-                placeholder("photo.badge.exclamationmark")
-            default:
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable().scaledToFill()
+            } else {
                 placeholder("photo")
             }
         }
         .frame(maxWidth: 180, maxHeight: 240)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .onTapGesture(perform: onTap)
+        .task {
+            let raw = m.thumbUrl.isEmpty ? m.mediaUrl : m.thumbUrl
+            image = await MediaKit.remoteImage(raw)
+        }
     }
 
     private func placeholder(_ icon: String) -> some View {
@@ -634,16 +637,16 @@ struct ImageBubble: View {
 struct VideoBubble: View {
     let m: MessageEntity
     let onTap: () -> Void
+    @State private var image: UIImage?
 
     var body: some View {
-        let raw = m.miniThumbUrl.isEmpty ? m.thumbUrl : m.miniThumbUrl
-        AsyncImage(url: URL(string: raw)) { phase in
-            if case .success(let img) = phase {
-                img.resizable().scaledToFill()
+        ZStack {
+            if let image {
+                Image(uiImage: image)
+                    .resizable().scaledToFill()
             } else {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(NexColors.card2)
-                    .frame(width: 180, height: 110)
             }
         }
         .frame(width: 180, height: 110)
@@ -654,6 +657,10 @@ struct VideoBubble: View {
                 .foregroundColor(.white.opacity(0.9))
         )
         .onTapGesture(perform: onTap)
+        .task {
+            let raw = m.miniThumbUrl.isEmpty ? m.thumbUrl : m.miniThumbUrl
+            image = await MediaKit.remoteImage(raw)
+        }
     }
 }
 
@@ -681,23 +688,23 @@ struct VoiceBubble: View {
     }
 }
 
-/// 大图预览（对齐安卓：大图用原图 mediaUrl）
+/// 大图预览（对齐安卓：大图用原图 mediaUrl；M7 带鉴权下载）
 struct ImagePreview: View {
     let url: String
     @Environment(\.dismiss) private var dismiss
+    @State private var image: UIImage?
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
-            AsyncImage(url: URL(string: url)) { phase in
-                if case .success(let img) = phase {
-                    img.resizable().scaledToFit()
-                } else {
-                    Text("图片加载失败")
-                        .foregroundColor(.white)
-                }
+            if let image {
+                Image(uiImage: image)
+                    .resizable().scaledToFit()
+                    .ignoresSafeArea()
+            } else {
+                ProgressView()
+                    .ignoresSafeArea()
             }
-            .ignoresSafeArea()
             Button {
                 dismiss()
             } label: {
@@ -706,6 +713,9 @@ struct ImagePreview: View {
                     .foregroundColor(.white)
                     .padding(12)
             }
+        }
+        .task {
+            image = await MediaKit.remoteImage(url)
         }
     }
 }
