@@ -144,7 +144,7 @@ enum SocialApi {
 
     /// 事件行解析（纯函数，可直测；字段对齐安卓 UserEventMessage 别名）
     static func parseEventRows(_ arr: [Any]) -> [EventMsg] {
-        arr.compactMap { raw in
+        arr.compactMap { (raw: Any) -> EventMsg? in
             guard let d = raw as? [String: Any] else { return nil }
             let r = JsonRow(d)
             let mid = r.str("mid", "id") ?? ""
@@ -220,7 +220,7 @@ enum SocialApi {
             g.notice = r.str("notice") ?? ""
             g.description = r.str("description") ?? ""
             g.type = r.int("type") ?? 0
-            g.members = ((r.rawArr(["members"]) as? [Any]) ?? []).compactMap { mraw in
+            g.members = ((r.rawArr(["members"]) as? [Any]) ?? []).compactMap { (mraw: Any) -> GroupMember? in
                 guard let mdict = mraw as? [String: Any] else { return nil }
                 let m = JsonRow(mdict)
                 let mid = m.str("memberId", "userId") ?? ""
@@ -281,11 +281,11 @@ enum SocialApi {
         ])
         try checkEnvelope(d)
         let j = try MsgApi.bodyRow(d)
-        let pending = ((j.rawArr(["pendingMembers"]) as? [Any]) ?? []).compactMap { raw in
+        let pending: [String] = ((j.rawArr(["pendingMembers"]) as? [Any]) ?? []).compactMap { (raw: Any) -> String? in
             guard let d = raw as? [String: Any] else { return nil }
             return JsonRow(d).str("memberId", "userId")
         }
-        let rejected = ((j.rawArr(["rejectedMembers"]) as? [Any]) ?? []).compactMap { raw in
+        let rejected: [String] = ((j.rawArr(["rejectedMembers"]) as? [Any]) ?? []).compactMap { (raw: Any) -> String? in
             guard let d = raw as? [String: Any] else { return nil }
             return JsonRow(d).str("memberId", "userId")
         }
