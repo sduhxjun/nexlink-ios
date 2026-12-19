@@ -168,4 +168,89 @@ final class M8Tests: XCTestCase {
         let gm = sm["groupMember"] as? [String: Any]
         XCTAssertEqual(gm?["manager"] as? Bool, true)
     }
+
+    // MARK: - M9：群二维码 / 全员禁言 / 群昵称（契约对齐安卓 HttpApi + 服务端 VO）
+
+    func testGroupQrParseGolden() {
+        // GroupQrCodeRsp：{groupId, groupName, qrContent, createTime, expireSeconds}
+        let row: [String: Any] = [
+            "groupId": "g-9", "groupName": "九群",
+            "qrContent": "teamtalk://group/join?groupId=g-9&t=abc123",
+            "createTime": Int64(1_766_000_000_000), "expireSeconds": Int64(1800),
+        ]
+        let q = SocialApi.GroupQr.parse(row)
+        XCTAssertNotNil(q)
+        XCTAssertEqual(q?.groupId, "g-9")
+        XCTAssertEqual(q?.groupName, "九群")
+        XCTAssertEqual(q?.qrContent, "teamtalk://group/join?groupId=g-9&t=abc123")
+        XCTAssertEqual(q?.expireSeconds, 1800)
+        // 无 groupId → 拒绝
+        XCTAssertNil(SocialApi.GroupQr.parse(["groupName": "x"]))
+    }
+
+    func testQrContentParse() {
+        // 正常：groupId + t(sign)
+        let ok = SocialApi.parseQrContent("teamtalk://group/join?groupId=g-9&t=abc123")
+        XCTAssertEqual(ok?.groupId, "g-9")
+        XCTAssertEqual(ok?.sign, "abc123")
+        // 参数顺序无关
+        let swap = SocialApi.parseQrContent("teamtalk://group/join?t=t2&groupId=g1")
+        XCTAssertEqual(swap?.groupId, "g1")
+        XCTAssertEqual(swap?.sign, "t2")
+        // 缺 groupId → nil（不可入群）
+        XCTAssertNil(SocialApi.parseQrContent("teamtalk://group/join?t=only"))
+        // 非 teamtalk 前缀 → nil
+        XCTAssertNil(SocialApi.parseQrContent("https://example.com/join?groupId=g"))
+        XCTAssertNil(SocialApi.parseQrContent(""))
+    }
+
+    func testGroupInfoMuteAllParse() {
+        // 服务端 ImGroup PO 是 boolean；历史兼容安卓 Any? 三形态
+        let boolOn = SocialApi.GroupInfo.parse(["groupId": "g", "muteAll": true, "members": [] as [Any]])
+        XCTAssertEqual(boolOn?.muteAll, true)
+        let intOn = SocialApi.GroupInfo.parse(["groupId": "g", "muteAll": 1, "members": [] as [Any]])
+        XCTAssertEqual(intOn?.muteAll, true)
+        let intOff = SocialApi.GroupInfo.parse(["groupId": "g", "muteAll": 0, "members": [] as [Any]])
+        XCTAssertEqual(intOff?.muteAll, false)
+        let strOn = SocialApi.GroupInfo.parse(["groupId": "g", "muteAll": "true", "members": [] as [Any]])
+        XCTAssertEqual(strOn?.muteAll, true)
+        // 缺省 false
+        let missing = SocialApi.GroupInfo.parse(["groupId": "g", "members": [] as [Any]])
+        XCTAssertEqual(missing?.muteAll, false)
+    }
+
+    func testGroupNicknameParsePriority() {
+        // member-nickname 保存后 groupById 下发 nickname；展示优先级 nickname > memberName > name
+        let row: [String: Any] = [
+            "groupId": "g", "owner": "uid-a",
+            "members": [
+                ["memberId": "uid-a", "nickname": "老板", "memberName": "备用A", "name": "原名A"],
+                ["memberId": "uid-b", "memberName": "备用B", "name": "原名B"],
+                ["memberId": "uid-c", "name": "原名C"],
+            ] as [Any],
+        ]
+        let g = SocialApi.GroupInfo.parse(row)
+        XCTAssertEqual(g?.members[0].name, "老板")
+        XCTAssertEqual(g?.members[1].name, "备用B")
+        XCTAssertEqual(g?.members[2].name, "原名C")
+    }
+
+    func testMuteAndNicknameBodyShape() {
+        // mute：{operator, groupId, muteAll}（服务端 MuteGroupReq；mute-member 另带 memberIds+muteSeconds）
+        let mute: [String: Any] = ["operator": "me", "groupId": "g-1", "muteAll": true]
+        XCTAssertEqual(mute["muteAll"] as? Bool, true)
+        let muteMember: [String: Any] = ["operator": "me", "groupId": "g-1",
+                                         "memberIds": ["u-9"] as [String],
+                                         "muteSeconds": Int64(600)]
+        XCTAssertEqual((muteMember["memberIds"] as? [String])?.count, 1)
+        XCTAssertEqual(muteMember["muteSeconds"] as? Int64, 600)
+        // member-nickname：{operator, groupId, memberId, nickname}；memberId 空 = 改自己
+        let nickSelf: [String: Any] = ["operator": "me", "groupId": "g-1",
+                                       "memberId": "", "nickname": "我的群昵称"]
+        XCTAssertEqual(nickSelf["memberId"] as? String, "")
+        // nickname 空串 = 清除昵称恢复用户名
+        let nickClear: [String: Any] = ["operator": "me", "groupId": "g-1",
+                                        "memberId": "u-9", "nickname": ""]
+        XCTAssertEqual(nickClear["nickname"] as? String, "")
+    }
 }

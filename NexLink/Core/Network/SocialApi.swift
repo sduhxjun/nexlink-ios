@@ -199,6 +199,7 @@ enum SocialApi {
         var notice: String = ""
         var description: String = ""
         var type: Int = 0
+        var muteAll = false         // 全员禁言（服务端可能下发 bool/0-1/"true"，安卓 Any? 同款兼容）
         var members: [GroupMember] = []
 
         /// 群主判断：owner 缺省回落 members 里 type==2 的人
@@ -220,6 +221,9 @@ enum SocialApi {
             g.notice = r.str("notice") ?? ""
             g.description = r.str("description") ?? ""
             g.type = r.int("type") ?? 0
+            if let b = raw["muteAll"] as? Bool { g.muteAll = b }
+            else if let n = raw["muteAll"] as? Int { g.muteAll = n != 0 }
+            else if let s = raw["muteAll"] as? String { g.muteAll = s == "true" || s == "1" }
             g.members = ((r.rawArr(["members"]) as? [Any]) ?? []).compactMap { (mraw: Any) -> GroupMember? in
                 guard let mdict = mraw as? [String: Any] else { return nil }
                 let m = JsonRow(mdict)
@@ -340,6 +344,82 @@ enum SocialApi {
     static func groupTransfer(operator op: String, groupId: String, newOwner: String) async throws {
         try await postOk("/group/transfer", [
             "operator": op, "groupId": groupId, "newOwner": newOwner,
+        ])
+    }
+
+    // MARK: - 群二维码 / 禁言 / 群昵称（契约对齐安卓 HttpApi.groupQrCode/groupMute/groupMemberNickname）
+
+    /// 群二维码：服务端只给内容串（teamtalk://group/join?groupId=xxx&t=yyy），客户端自行渲染
+    struct GroupQr {
+        var groupId = ""
+        var groupName = ""
+        var qrContent = ""
+        var expireSeconds: Int64 = 0
+
+        static func parse(_ raw: [String: Any]) -> GroupQr? {
+            let r = JsonRow(raw)
+            let gid = r.str("groupId") ?? ""
+            guard !gid.isEmpty else { return nil }
+            var q = GroupQr()
+            q.groupId = gid
+            q.groupName = r.str("groupName") ?? ""
+            q.qrContent = r.str("qrContent") ?? ""
+            q.expireSeconds = r.int64("expireSeconds") ?? 0
+            return q
+        }
+    }
+
+    /// POST /group/qrcode {operator, groupId} → body GroupQrCodeRsp
+    static func groupQrCode(groupId: String) async throws -> GroupQr {
+        let d = try await HttpClient.shared.postBody("/group/qrcode", body: [
+            "operator": me, "groupId": groupId,
+        ])
+        try checkEnvelope(d)
+        let j = try MsgApi.bodyRow(d)
+        guard let q = GroupQr.parse(j.dict) else { throw ApiError.badResponse("qrcode body") }
+        return q
+    }
+
+    /// 二维码内容串解析（安卓 ScanScreen 同款契约）：teamtalk://group/join?groupId=xxx&t=yyy
+    static func parseQrContent(_ s: String) -> (groupId: String, sign: String)? {
+        guard s.hasPrefix("teamtalk://group/join?") else { return nil }
+        let query = s.dropFirst("teamtalk://group/join?".count)
+        var gid = ""
+        var sign = ""
+        for pair in query.split(separator: "&") {
+            let kv = pair.split(separator: "=", maxSplits: 1)
+            guard kv.count == 2 else { continue }
+            switch kv[0] {
+            case "groupId": gid = String(kv[1])
+            case "t": sign = String(kv[1])
+            default: break
+            }
+        }
+        return gid.isEmpty ? nil : (gid, sign)
+    }
+
+    /// POST /group/mute {operator, groupId, muteAll}（全员禁言开关；群主/管理员）
+    static func groupMuteAll(groupId: String, _ on: Bool) async throws {
+        try await postOk("/group/mute", [
+            "operator": me, "groupId": groupId, "muteAll": on,
+        ])
+    }
+
+    /// POST /group/mute-member {operator, groupId, memberIds, muteSeconds}
+    /// 秒数 <=0 视为解除禁言（服务端同语义）
+    static func groupMuteMembers(groupId: String, memberIds: [String], seconds: Int64) async throws {
+        try await postOk("/group/mute-member", [
+            "operator": me, "groupId": groupId,
+            "memberIds": memberIds, "muteSeconds": seconds,
+        ])
+    }
+
+    /// POST /group/member-nickname {operator, groupId, memberId, nickname}
+    /// memberId 传空串 = 改自己；nickname 空串 = 清除昵称恢复用户名
+    static func groupMemberNickname(groupId: String, memberId: String, nickname: String) async throws {
+        try await postOk("/group/member-nickname", [
+            "operator": me, "groupId": groupId,
+            "memberId": memberId, "nickname": nickname,
         ])
     }
 

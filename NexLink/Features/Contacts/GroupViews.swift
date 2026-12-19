@@ -1,7 +1,9 @@
 import SwiftUI
+import CoreImage
 
 /// M8 群组：建群（好友多选）+ 群信息/管理（对齐安卓 GroupInfoScreen 摘要版）。
 /// 管理项按契约全量接线：改名/公告/邀请/踢人/设管理员/转让/退群/解散。
+/// M9 追加：群二维码（GroupQrView）/ 全员禁言（/group/mute）/ 成员群昵称（/group/member-nickname）。
 struct GroupCreateView: View {
     var onCreated: ((SocialApi.GroupInfo) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
@@ -101,11 +103,22 @@ struct GroupInfoView: View {
     @State private var editNotice = false
     @State private var editText = ""
     @State private var showInvite = false
+    @State private var showQr = false
     @State private var confirmQuit = false
     @State private var confirmDismiss = false
+    @State private var nickTarget: SocialApi.GroupMember?   // 群昵称编辑目标（memberId 空 = 自己）
+    @State private var nickText = ""
+    @State private var muteOn = false
 
     private var isOwner: Bool {
         group != nil && group?.ownerId() == ChatEngine.shared.ownerId
+    }
+
+    /// 禁言权限：群主或管理员（服务端同口径）
+    private var canMute: Bool {
+        guard let g = group else { return false }
+        let me = ChatEngine.shared.ownerId
+        return g.ownerId() == me || g.members.contains { $0.memberId == me && $0.manager }
     }
 
     var body: some View {
@@ -135,6 +148,23 @@ struct GroupInfoView: View {
                             .font(NexType.caption.font)
                             .foregroundColor(NexColors.textHint)
                     }
+                    if canMute {
+                        Toggle(isOn: $muteOn) {
+                            row("全员禁言", "speaker.slash")
+                        }
+                        .disabled(busy)
+                        .onChange(of: muteOn) { on in
+                            Task {
+                                await run(on ? "开启全员禁言" : "关闭全员禁言") {
+                                    try await SocialApi.groupMuteAll(groupId: groupId, on)
+                                }
+                                if err != nil { muteOn = group?.muteAll ?? false } // 失败回拨
+                            }
+                        }
+                    }
+                    Button { showQr = true } label: {
+                        row("群二维码", "qrcode")
+                    }
                 }
                 Section("成员") {
                     Button { showInvite = true } label: {
@@ -153,14 +183,21 @@ struct GroupInfoView: View {
                                 Text("管理员").font(NexType.caption.font).foregroundColor(.blue)
                             }
                             Spacer()
-                            if isOwner, m.memberId != ChatEngine.shared.ownerId {
+                            // 群昵称：本人可改自己（memberId 空=自己）；群主可改任意成员（契约同服务端）
+                            if isOwner || m.memberId == ChatEngine.shared.ownerId {
                                 Menu {
-                                    Button(m.manager ? "撤销管理员" : "设为管理员") {
-                                        Task { await setManager(m, on: !m.manager) }
+                                    Button("修改群昵称") {
+                                        nickText = m.name
+                                        nickTarget = m
                                     }
-                                    Button("转让群主") { Task { await transfer(m) } }
-                                    Button("移出群聊", role: .destructive) {
-                                        Task { await kick(m) }
+                                    if isOwner, m.memberId != ChatEngine.shared.ownerId {
+                                        Button(m.manager ? "撤销管理员" : "设为管理员") {
+                                            Task { await setManager(m, on: !m.manager) }
+                                        }
+                                        Button("转让群主") { Task { await transfer(m) } }
+                                        Button("移出群聊", role: .destructive) {
+                                            Task { await kick(m) }
+                                        }
                                     }
                                 } label: {
                                     Image(systemName: "ellipsis")
@@ -206,6 +243,28 @@ struct GroupInfoView: View {
         .sheet(isPresented: $showInvite) {
             GroupInviteView(groupId: groupId, existing: group?.members.map(\.memberId) ?? [])
         }
+        .sheet(isPresented: $showQr) {
+            GroupQrView(groupId: groupId, groupName: group?.name ?? "")
+        }
+        .alert("修改群昵称", isPresented: Binding(
+            get: { nickTarget != nil },
+            set: { if !$0 { nickTarget = nil } })) {
+            TextField("群昵称（留空恢复用户名）", text: $nickText)
+            Button("保存") {
+                let target = nickTarget
+                let text = nickText
+                nickTarget = nil
+                Task {
+                    // memberId 空 = 改自己（契约同服务端 GroupMemberNicknameReq）
+                    let mid = (target?.memberId == ChatEngine.shared.ownerId) ? "" : (target?.memberId ?? "")
+                    await run("群昵称保存") {
+                        try await SocialApi.groupMemberNickname(
+                            groupId: groupId, memberId: mid, nickname: text)
+                    }
+                }
+            }
+            Button("取消", role: .cancel) { nickTarget = nil }
+        }
         .alert("退出群聊？", isPresented: $confirmQuit) {
             Button("退出", role: .destructive) { Task { await quit() } }
             Button("取消", role: .cancel) {}
@@ -231,8 +290,11 @@ struct GroupInfoView: View {
         loading = true
         defer { loading = false }
         err = nil
-        do { group = try await SocialApi.groupById(groupId) }
-        catch { err = "加载失败：\(error.localizedDescription)" }
+        do {
+            let g = try await SocialApi.groupById(groupId)
+            group = g
+            muteOn = g?.muteAll ?? false
+        } catch { err = "加载失败：\(error.localizedDescription)" }
     }
 
     private func run(_ what: String, _ op: @escaping () async throws -> Void) async {
@@ -368,5 +430,100 @@ struct GroupInviteView: View {
         } catch {
             await MainActor.run { msg = "邀请失败：\(error.localizedDescription)" }
         }
+    }
+}
+
+// MARK: - 群二维码（契约对齐安卓 GroupQrScreen：服务端只给内容串，客户端渲染）
+
+struct GroupQrView: View {
+    let groupId: String
+    var groupName: String = ""
+    @Environment(\.dismiss) private var dismiss
+    @State private var qr: SocialApi.GroupQr?
+    @State private var loading = true
+    @State private var err: String?
+
+    var body: some View {
+        VStack(spacing: 20) {
+            HStack {
+                Button("关闭") { dismiss() }
+                Spacer()
+                Text("群二维码").font(NexType.title.font)
+                Spacer()
+                // 占位保持标题居中
+                Text(" ").opacity(0)
+            }
+            .padding(.horizontal)
+            .padding(.top, 16)
+
+            VStack(spacing: 16) {
+                Text(qr?.groupName.isEmpty == false ? qr!.groupName : (groupName.isEmpty ? "群聊" : groupName))
+                    .font(NexType.title.font)
+                    .foregroundColor(NexColors.textPrimary)
+                if loading {
+                    ProgressView().frame(width: 240, height: 240)
+                } else if let image = qrImage(qr?.qrContent ?? "") {
+                    Image(uiImage: image)
+                        .interpolation(.none)
+                        .resizable()
+                        .frame(width: 240, height: 240)
+                        .accessibilityLabel("群二维码")
+                } else {
+                    Text(err ?? "二维码获取失败")
+                        .font(NexType.body.font)
+                        .foregroundColor(NexColors.textHint)
+                        .frame(width: 240, height: 240)
+                }
+                if let q = qr {
+                    Text(q.expireSeconds > 0
+                         ? "有效期 \(q.expireSeconds / 60) 分钟，过期后可刷新"
+                         : "扫一扫上面的二维码，加入群聊")
+                        .font(NexType.caption.font)
+                        .foregroundColor(NexColors.textHint)
+                }
+            }
+            .padding(28)
+            .background(
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(Color(.systemBackground))
+                    .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+            )
+
+            HStack(spacing: 14) {
+                Button {
+                    Task { await fetch() }
+                } label: {
+                    Text("刷新")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+            .padding(.horizontal)
+            Spacer()
+        }
+        .task { await fetch() }
+    }
+
+    private func fetch() async {
+        loading = true
+        defer { loading = false }
+        err = nil
+        do { qr = try await SocialApi.groupQrCode(groupId: groupId) }
+        catch {
+            err = "获取失败：\(error.localizedDescription)"
+            qr = nil
+        }
+    }
+
+    /// 内容串 → UIImage（CoreImage CIQRCodeGenerator；放大走 interpolation(.none)）
+    private func qrImage(_ content: String) -> UIImage? {
+        guard !content.isEmpty,
+              let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        filter.setValue(Data(content.utf8), forKey: "inputMessage")
+        filter.setValue("M", forKey: "inputCorrectionLevel")
+        guard let output = filter.outputImage else { return nil }
+        let context = CIContext()
+        guard let cg = context.createCGImage(output, from: output.extent) else { return nil }
+        return UIImage(cgImage: cg)
     }
 }
