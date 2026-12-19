@@ -133,21 +133,6 @@ struct ConversationListView: View {
     }
 
     private func fmtTime(_ ms: Int64) -> String {
-        guard ms > 0 else { return "" }
-        let date = Date(timeIntervalSince1970: Double(ms) / 1000)
-        let cal = Calendar.current
-        if cal.isDateInToday(date) {
-            return Self.fmt(date, "HH:mm")
-        }
-        if cal.isDateInYesterday(date) {
-            return "昨天"
-        }
-        return Self.fmt(date, "MM-dd")
-    }
-
-    private static func fmt(_ d: Date, _ p: String) -> String {
-        let f = DateFormatter()
-        f.dateFormat = p
-        return f.string(from: d)
+        TimeFmt.convListTime(ms)   // 三口径·列表口径（M7 对齐安卓 TimeFmt）
     }
 }

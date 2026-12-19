@@ -469,21 +469,10 @@ struct ChatView: View {
         Task { engine.sendText(conv, text) }
     }
 
-    // MARK: - 时间格式（对齐安卓 TimeFmt.bubbleTime）
+    // MARK: - 时间格式（三口径·气泡口径，M7 对齐安卓 TimeFmt.bubbleTime）
 
     private func bubbleTime(_ ms: Int64) -> String {
-        guard ms > 0 else { return "" }
-        let date = Date(timeIntervalSince1970: Double(ms) / 1000)
-        let cal = Calendar.current
-        if cal.isDateInToday(date) { return Self.fmt(date, "HH:mm") }
-        if cal.isDateInYesterday(date) { return "昨天 " + Self.fmt(date, "HH:mm") }
-        return Self.fmt(date, "MM-dd HH:mm")
-    }
-
-    private static func fmt(_ d: Date, _ p: String) -> String {
-        let f = DateFormatter()
-        f.dateFormat = p
-        return f.string(from: d)
+        TimeFmt.bubbleTime(ms)
     }
 }
 

@@ -432,18 +432,15 @@ final class ChatEngine: ObservableObject {
         var reduces: [String: Int] = [:]
         for row in rows {
             guard let sid = row.sid, let convId = row.conversationId, !sid.isEmpty else { continue }
-            let newStatus: Int = {
-                if row.withdrawFlag { return MsgStatus.WITHDRAWN }
-                if row.deleteFlag { return MsgStatus.DELETED }
-                if row.readFlag { return MsgStatus.READ }
-                return -1
-            }()
-            guard newStatus >= 0, let existing = store.messageBySid(sid) else { continue }
-            guard newStatus > existing.status else { continue }
+            guard let existing = store.messageBySid(sid) else { continue }
+            guard let newStatus = StatusRules.upgradedStatus(
+                withdraw: row.withdrawFlag, delete: row.deleteFlag, read: row.readFlag,
+                current: existing.status) else { continue }
             var next = existing
             next.status = newStatus
             store.updateMessage(next)
-            if newStatus == MsgStatus.READ && existing.status == MsgStatus.SENT && existing.direction == 0 {
+            if StatusRules.reducesUnread(newStatus: newStatus, oldStatus: existing.status,
+                                         direction: existing.direction) {
                 reduces[convId, default: 0] += 1
             }
         }
